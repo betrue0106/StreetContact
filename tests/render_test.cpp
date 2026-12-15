@@ -108,9 +108,7 @@ int main() {
     v.count = 5;
     int k = 0;
     for (auto nm : {"Maya", "Jade", "Lina", "Chlo\xC3\xA9", "Nora"}) {
-        v.rows[k] = {nm,         "+1 305-555-014" + std::to_string(k + 2),
-                     "",         "Position   X -1224   \xC2\xB7   Y 2872",
-                     1797282867, unsigned(k)};
+        v.rows[k] = {nm, "+1 305-555-014" + std::to_string(k + 2), "", 1797282867, unsigned(k)};
         ++k;
     }
     v.rows[0].portrait = name;  // deja en cache
@@ -140,9 +138,6 @@ int main() {
         VERIFY(loc::ui().loadFile(utf16(std::string(SC_SOURCE_DIR) + "/data/plugins/StreetContacts/lang/en.lang")));
         ViewState j = v;
         j.rows[j.sel].name = "\xE3\x81\x95\xE3\x81\x8F\xE3\x82\x89";  // sakura
-        j.rows[j.sel].hasPos = true;
-        j.rows[j.sel].x = -1224;
-        j.rows[j.sel].y = 2872;
         std::vector<unsigned char> data;
         VERIFY(glass::render(a, j, data));
         std::ofstream("glass5.raw", std::ios::binary).write((char*)data.data(), std::streamsize(data.size()));

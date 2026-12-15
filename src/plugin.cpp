@@ -379,7 +379,6 @@ void VISE_CALL fiber(void*) {
     sc::Every aimEvery{kAimEveryMs};
     sc::RecentPerson recent;
     sc::Confirm confirm;
-    sc::Meet meet;
     uint64_t shutter = 0, retryTime = 0, retryAfter = 0;
     std::string retryId;
     long long met = 0;
@@ -476,7 +475,6 @@ void VISE_CALL fiber(void*) {
             if (r >= 0) {
                 sc::nameNew(app, unsigned(r));
                 auto& c = app.edit(unsigned(r));
-                c.meet = meet;
                 if (sc::copyPhoto(dataDir(), shutter, c.id))
                     c.portrait = c.id + ".jpg";
                 else {
@@ -560,14 +558,6 @@ void VISE_CALL fiber(void*) {
             if (ok && !app.readOnly && !app.open) {
                 shutter = sc::wall();
                 met = sc::unixNow();
-                meet = {};
-                if (auto pos = inv.try_call<vise::Vec3>(sc::nid::Coords, sc::handleOf(who.ref), false);
-                    pos && sc::finite3(*pos)) {
-                    meet.hasPos = true;
-                    meet.x = pos->x;
-                    meet.y = pos->y;
-                    meet.z = pos->z;  // le texte du lieu est compose a l'affichage, dans la langue choisie
-                }
                 confirm.arm(who, now);
                 ui.toast(sc::tr("toast.photo.ready").c_str());
             }

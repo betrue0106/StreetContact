@@ -4,7 +4,7 @@ Plugin **VISE** (Windows x64) pour GTA VI lancé avec **VODKA**. Il ajoute l'app
 
 - Ouvre la tuile StreetContacts dans le téléphone : l'application s'affiche à droite de l'écran.
 - Prends en photo une passante en portrait proche (2,5 m maximum, cadrée au moins 1 s), puis appuie sur **F2** pour l'ajouter à tes contacts (12 au maximum).
-- Fiche du contact : portrait, date et lieu de la rencontre, messages, suppression.
+- Fiche du contact : portrait, date et heure de la rencontre, messages, suppression.
 - Les contacts sont enregistrés dans `plugins\StreetContacts\contacts.json`, jamais dans les sauvegardes du jeu. Le plugin ne fait que **lire** le jeu : il n'y écrit jamais.
 
 ### Commandes

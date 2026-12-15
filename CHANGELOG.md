@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.4.1 — 2026-12-15
+
+- Fiche du contact : seulement la date et l'heure de la rencontre. Le lieu et les coordonnées ne sont plus affichés ni enregistrés (ceux des anciens contacts restent dans `contacts.json`, sans être affichés).
+
 ## 5.4.0 — 2026-12-15
 
 - Langues : interface traduite (français intégré, anglais, espagnol dans `lang\`), langue de Windows par défaut ou réglée dans `settings.ini` ; une traduction mal formée est ignorée (repli sur le français).

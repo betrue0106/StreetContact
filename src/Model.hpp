@@ -9,7 +9,7 @@ struct Message {
 };
 // champs reserves a la rencontre (facultatifs, vides tant qu'ils ne sont pas lus dans le jeu).
 struct Meet {
-    std::string place;    // nom du lieu
+    std::string place;    // ancien champ, conserve dans contacts.json mais plus affiche
     bool hasPos = false;  // coordonnees du jeu presentes
     double x = 0, y = 0, z = 0;
     std::string gameDate;  // date/heure DANS le jeu (metAt est l'horloge reelle du PC)

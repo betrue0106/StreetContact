@@ -16,11 +16,9 @@
 #include <cstring>
 namespace sc {
 struct Entry {
-    std::string name, phone, portrait, place;
+    std::string name, phone, portrait;
     long long date{};
     unsigned look{};
-    bool hasPos{};  // lieu affiche d'apres les coordonnees, dans la langue choisie
-    double x{}, y{};
     bool operator==(const Entry&) const = default;
 };
 struct ViewState {
@@ -43,7 +41,7 @@ inline ViewState snapshotOf(const App& a, AppMs t) {
     v.confirmLeft = a.confirmLeft(t);
     for (unsigned i = 0; i < v.count; i++) {
         const auto& c = a.at(i);
-        v.rows[i] = {c.name, c.phone, c.portrait, c.meet.place, c.metAt, c.look, c.meet.hasPos, c.meet.x, c.meet.y};
+        v.rows[i] = {c.name, c.phone, c.portrait, c.metAt, c.look};
     }
     if (v.sel < v.count) {
         v.sent = a.at(v.sel).sent;
@@ -222,15 +220,14 @@ struct Painter {
             text(utf16(e.name), 10, 330, 380, 30, ink, true, true);
             text(utf16(e.phone), 10, 373, 380, 18, muted, false, true);
             card(24, 417, 352, 98, 22, 0xbfffffff, 0xffffffff);
+            // date de la rencontre, puis l'heure en dessous (formats de la langue choisie)
             tm t{};
-            wchar_t date[128] = {};
+            wchar_t date[64] = {}, hour[64] = {};
             const bool dated = e.date > 0 && e.date < kMaxDate && localtime_s(&t, &e.date) == 0 &&
-                               wcsftime(date, std::size(date), wtr("detail.date.strftime").c_str(), &t) > 0;
-            text(dated ? std::wstring(date) : wtr("detail.date.unknown"), 40, 432, 320, 18, ink, true, true);
-            const std::wstring place = e.hasPos           ? utf16(trf("detail.place.position", e.x, e.y))
-                                       : !e.place.empty() ? utf16(e.place)
-                                                          : wtr("detail.place.unknown");
-            text(place, 35, 468, 330, 16, muted, false, true);
+                               wcsftime(date, std::size(date), wtr("detail.date.strftime").c_str(), &t) > 0 &&
+                               wcsftime(hour, std::size(hour), wtr("detail.time.strftime").c_str(), &t) > 0;
+            text(dated ? std::wstring(date) : wtr("detail.date.unknown"), 40, 432, 320, 20, ink, true, true);
+            if (dated) text(hour, 40, 468, 320, 17, muted, false, true);
             for (int i = 0; i < 2; ++i) {
                 bool on = v.button == unsigned(i);
                 int y = 539 + i * 63;

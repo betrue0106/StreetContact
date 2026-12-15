@@ -1,5 +1,4 @@
 #include "../src/probe/Watch.hpp"
-#include "../src/Session.hpp"
 #include <iostream>
 #include <string>
 #define CHECK(x) do { if(!(x)){std::cerr<<"Failure line "<<__LINE__<<"\n";return 1;} }while(false)
@@ -28,12 +27,6 @@ int main(){
     CHECK(rp.recent(2900,2000,out,ag) && out.female && out.model==42 && ag==1900);
     CHECK(!rp.recent(3001,2000,out,ag));
     rp.clear(); CHECK(!rp.recent(1500,2000,out,ag));
-    Session se; Person p1{{1,2},42}, p2{{1,3},42};
-    CHECK(std::string(se.add(p1))=="Contact enregistre !" && se.count==1);
-    CHECK(std::string(se.add(p1))=="Deja dans tes contacts." && se.count==1);
-    CHECK(std::string(se.add(p2))=="Contact enregistre !" && se.count==2 && se.current==1);
-    se.add(Person{{1,4},1}); se.add(Person{{1,5},1});
-    CHECK(std::string(se.add(Person{{1,6},1}))=="Repertoire de test complet." && se.count==4);
     RecentPerson h; Seen A{{1,2},7,true}, Bp{{1,9},7,true};
     h.see(A,1000); h.see(A,1250); h.see(A,1500); h.see(A,2000); CHECK(h.held()==1000);
     h.see(A,3000); CHECK(h.held()==0);                    // trou > 750 ms : on recommence

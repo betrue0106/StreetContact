@@ -22,5 +22,9 @@ int main(){
  if(!sc::readShared(t,out)||out!="abcd")++f;           // lecture pendant que le "jeu" ecrit
  if(!WriteFile(w,"ef",2,&n,nullptr))++f;               // et le "jeu" peut encore ecrire
  CloseHandle(w);DeleteFileW(t.c_str());
+ // copie de portrait : un id qui sort du dossier photos est refuse avant tout acces disque
+ for(const char* bad:{"..\\evil","../evil","a\\..\\..\\b","x:y",""})
+  if(sc::copyPhoto(std::wstring(tmp)+L"sc53_photos",sc::wall(),bad))++f;
+ if(GetFileAttributesW((std::wstring(tmp)+L"evil.jpg").c_str())!=INVALID_FILE_ATTRIBUTES)++f;
  std::cout<<(f?"ECHECS ":"OK ")<<f<<"\n";return f;
 }

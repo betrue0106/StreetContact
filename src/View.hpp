@@ -37,11 +37,16 @@ inline std::wstring wide(const std::string& s){
  if(!n)return {};
  std::wstring w(n,0);MultiByteToWideChar(CP_UTF8,0,s.c_str(),-1,w.data(),n);w.pop_back();return w;
 }
+// Le rendu est 100 % procedural (formes et textes GDI+) : aucune image fixe n'est requise.
+// Seuls fichiers lus : les portraits photos\<id>.jpg, facultatifs (sans portrait -> pastille de couleur).
+// load() ne fait donc que demarrer GDI+ ; status recoit le code GDI+ en cas d'echec.
 struct Assets{
  ULONG_PTR token{};std::wstring path;
- bool load(const std::wstring& dir,std::string&){
+ bool load(const std::wstring& dir,int& status){
   path=dir;Gdiplus::GdiplusStartupInput input;
-  return Gdiplus::GdiplusStartup(&token,&input,nullptr)==Gdiplus::Ok;
+  status=int(Gdiplus::GdiplusStartup(&token,&input,nullptr));
+  if(status!=Gdiplus::Ok)token=0;
+  return status==Gdiplus::Ok;
  }
  ~Assets(){if(token)Gdiplus::GdiplusShutdown(token);}
 };

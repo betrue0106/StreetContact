@@ -1,5 +1,5 @@
 #pragma once
-// StreetContacts 5.1 : detection photo de la 4.1.3 (validee en jeu 2.8b/2.9b), portee sur VISE.
+// detection photo (validee en jeu), portee sur VISE.
 // LECTURE SEULE : memes 13 natives, memes arguments (Entity = 2 cellules, tampon de sortie 64 o aligne).
 #include <vise_game.hpp>
 #include "probe/TargetProbe.hpp"

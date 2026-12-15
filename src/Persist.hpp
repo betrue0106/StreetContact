@@ -45,7 +45,7 @@ inline void recordSend(App& a, unsigned i, long long now) {
     c.messages.push_back({true, kMsgMe, now});
     c.messages.push_back({false, kMsgHer, now + 3});
 }
-// 4.1.1 : ouverture. Un chargement incomplet (contacts non repris) verrouille le fichier en lecture seule.
+// ouverture. Un chargement incomplet (contacts non repris) verrouille le fichier en lecture seule.
 struct OpenReport { store::LoadResult result; unsigned inFile = 0, loaded = 0; bool locked = false; };
 unsigned fromData(App& a, const store::Data& d);
 inline OpenReport openStore(store::Store& s, App& a) {
@@ -59,7 +59,7 @@ inline OpenReport openStore(store::Store& s, App& a) {
     return r;
 }
 
-// 4.1.1 : enregistrement. La revision n'est marquee enregistree qu'apres reussite ;
+// enregistrement. La revision n'est marquee enregistree qu'apres reussite ;
 // en cas d'echec, nouvel essai apres 2 s, puis 4, 8... jusqu'a 60 s.
 class Saver {
 public:

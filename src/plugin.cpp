@@ -1,7 +1,6 @@
-// StreetContacts 5.1 (VISE 0.5.2) : application "StreetContacts" dans la grille du vrai telephone.
-// - tuile dans le telephone ; en l'ouvrant, l'application (design 4.0) s'affiche SUR l'ecran du telephone,
-//   deformee en perspective sur ses 4 coins ;
-// - clavier : fleches haut/bas, Entree, Retour arriere ;
+// StreetContacts (version : src/Version.hpp) pour VISE : application "StreetContacts" dans la grille du telephone.
+// - tuile dans le telephone ; en l'ouvrant, l'application s'affiche a droite de l'ecran ;
+// - clavier : fleches, Entree, Retour arriere ; manette Xbox (XInput) ou, a defaut, actions du jeu ;
 // - photo d'une passante en portrait proche (<= 2,5 m, cadree >= 1 s) puis F2 = nouveau contact ;
 // - notifications du jeu (toast), contacts dans plugins\StreetContacts\contacts.json (jamais dans les sauvegardes).
 // Natives : 13 lectures deja validees en jeu, aucune ecriture sur le jeu.
@@ -17,6 +16,7 @@
 #include "View.hpp"
 #include "Gallery.hpp"
 #include "PadVise.hpp"
+#include "Version.hpp"
 #include <atomic>
 #include <cstdarg>
 #include <type_traits>
@@ -30,7 +30,7 @@
 #include <vector>
 
 namespace {
-constexpr const char* kVersion = "5.3.0";
+using sc::kVersion;
 vise::Host g_host;
 vise_handle_t g_fiber{}, g_hud{}, g_key{};
 std::atomic<bool> g_stop{false};
@@ -39,7 +39,7 @@ HMODULE g_module = nullptr;
 void logf(vise_log_level_t lvl, const char* fmt, ...) {
     char line[320];
     va_list ap; va_start(ap, fmt); std::vsnprintf(line, sizeof line, fmt, ap); va_end(ap);
-    g_host.log(lvl, std::string("[SC53] ") + line);
+    g_host.log(lvl, std::string(sc::kLogTag) + line);
 }
 sc::Ms nowMs() {
     return static_cast<sc::Ms>(std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -87,20 +87,18 @@ std::condition_variable g_cv;
 sc::ViewState g_want;              // etat demande par le fil du jeu
 bool g_wantSet = false;
 unsigned g_wantOpenGen = 0;        // +1 a chaque ouverture de l'application (sous g_mx)
-std::atomic<unsigned> g_openGen{0};
 std::atomic<int> g_vw{0}, g_vh{0}; // taille de l'image (fournie par le rappel HUD)
 Frame g_frame;                     // dernier rendu pret
-std::atomic<bool> g_visible{false};
+bool g_visible = false;            // application affichee (sous g_mx, decide en meme temps que g_want)
 std::thread g_render;
 std::atomic<bool> g_assetsOk{false}, g_assetsFailed{false};
 
 void renderLoop() {
     const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    sc::Assets assets;
-    std::string missing;
-    const std::wstring ui = dataDir();
-    if (assets.load(ui, missing)) { g_assetsOk = true; logf(VISE_LOG_INFO, "rendu Glass initialise"); }
-    else { g_assetsFailed = true; logf(VISE_LOG_ERROR, "images manquantes ou illisibles (premiere : %s)", missing.c_str()); }
+    sc::Assets assets;   // rendu procedural : seul GDI+ doit demarrer (les portraits sont facultatifs)
+    int gdiStatus = 0;
+    if (assets.load(dataDir(), gdiStatus)) { g_assetsOk = true; logf(VISE_LOG_INFO, "rendu Glass initialise"); }
+    else { g_assetsFailed = true; logf(VISE_LOG_ERROR, "GDI+ n'a pas demarre (statut %d) : application invisible", gdiStatus); }
     sc::ViewState done; sc::Placement donePlace; bool any = false; unsigned serial = 0;
     while (!g_stop && g_assetsOk) {
         sc::ViewState want; sc::Placement place; unsigned gen = 0;
@@ -133,6 +131,7 @@ bool g_bridgeOk = false, g_bridgeTried = false;
 uint32_t g_canvas = 0; int g_canvasW = 0, g_canvasH = 0;
 unsigned g_uploaded = 0;
 sc::ViewState g_shownState; sc::Placement g_shownPlace; unsigned g_shownGen = 0;
+bool g_hudVisible = false; unsigned g_hudOpenGen = 0;   // copie de g_visible / g_wantOpenGen lue d'un bloc
 bool g_drawLogged = false;
 
 void VISE_CALL onHud(void*, const vise_draw_api_v1* draw) {
@@ -150,8 +149,9 @@ void VISE_CALL onHud(void*, const vise_draw_api_v1* draw) {
              g_bridgeOk ? "OK" : "INDISPONIBLE", g_bridge.size);
     }
     if (!g_bridgeOk) return;
-    {   // nouveau rendu a envoyer ?
+    {   // etat partage lu d'un bloc sous g_mx ; verrou deja pris : on garde la copie precedente
         std::unique_lock<std::mutex> lk(g_mx, std::try_to_lock);
+        if (lk.owns_lock()) { g_hudVisible = g_visible; g_hudOpenGen = g_wantOpenGen; }
         if (lk.owns_lock() && g_frame.serial != g_uploaded && !g_frame.rgba.empty()) {
             const sc::Placement& p = g_frame.place;
             if (!g_canvas || g_canvasW != p.cw || g_canvasH != p.ch) {
@@ -167,7 +167,7 @@ void VISE_CALL onHud(void*, const vise_draw_api_v1* draw) {
         }
     }
     // pas d'ancien ecran a la reouverture : on attend le rendu de cette ouverture-ci
-    if (!g_visible || !g_canvas || !g_shownState.open || g_shownGen != g_openGen) return;
+    if (!g_hudVisible || !g_canvas || !g_shownState.open || g_shownGen != g_hudOpenGen) return;
     const int ok = g_bridge.draw_canvas(g_bridge.ctx, g_canvas, float(g_shownPlace.x), float(g_shownPlace.y),
                                         float(g_shownPlace.w), float(g_shownPlace.h), 1.f, 1.f, 1.f, 1.f);
     if (!g_drawLogged) {
@@ -206,11 +206,11 @@ void publish(const sc::App& app, sc::Ms now, bool visible) {
     const sc::ViewState v = sc::snapshotOf(app, now);
     {
         std::lock_guard<std::mutex> lk(g_mx);
-        if (g_wantSet && g_want == v) { g_visible = visible; return; }
-        if (v.open && (!g_wantSet || !g_want.open)) { ++g_wantOpenGen; g_openGen = g_wantOpenGen; }
+        g_visible = visible;   // decision et mise a jour sous le meme verrou
+        if (g_wantSet && g_want == v) return;
+        if (v.open && (!g_wantSet || !g_want.open)) ++g_wantOpenGen;
         g_want = v; g_wantSet = true;
     }
-    g_visible = visible;
     g_cv.notify_one();
 }
 
@@ -389,7 +389,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                        reinterpret_cast<LPCWSTR>(&onKey), &g_module);
     if (!g_host.has_fibers() || !g_host.has_overlay_draw() || !g_host.has_keyboard()) {
-        g_host.log(VISE_LOG_ERROR, "[SC53] VISE sans fibres, overlay ou clavier : StreetContacts desactive");
+        g_host.log(VISE_LOG_ERROR, std::string(sc::kLogTag) + "VISE sans fibres, overlay ou clavier : StreetContacts desactive");
         return VISE_OK;
     }
     g_stop = false;
@@ -397,14 +397,14 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     g_host.register_hud(&onHud, nullptr, &g_hud);
     g_host.register_key(&onKey, nullptr, &g_key);
     g_host.register_script(&fiber, nullptr, &g_fiber);
-    g_host.log(VISE_LOG_INFO, "[SC53] StreetContacts 5.3.0 charge");
+    g_host.log(VISE_LOG_INFO, std::string(sc::kLogTag) + "StreetContacts " + kVersion + " charge");
     return VISE_OK;
 }
 
 VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     vise::Host h(host);
     g_stop = true;
-    g_visible = false;
+    { std::lock_guard<std::mutex> lk(g_mx); g_visible = false; }
     g_cv.notify_all();
     if (vise_handle_valid(g_key)) h.unregister_key(g_key);
     if (vise_handle_valid(g_hud)) h.unregister_hud(g_hud);

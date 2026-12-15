@@ -1,5 +1,5 @@
 #pragma once
-// StreetContacts 5.3 : la manette pilote l'application pendant qu'elle est ouverte.
+// la manette pilote l'application pendant qu'elle est ouverte.
 // - lecture : XInput (manette Xbox), sinon les actions du jeu (PAD::IS_CONTROL_PRESSED) ;
 // - blocage : PAD::DISABLE_CONTROL_ACTION(0, action, false) a chaque tick, comme le menu de VISE
 //   (listes de scripts/lib/ui_kit_game.luau, build 1.0.2.1).

@@ -6,7 +6,7 @@
 #define VERIFY(x) if(!(x))return __LINE__
 int main(){
  using namespace sc;
- Assets a;std::string err;VERIFY(a.load(L".",err));
+ Assets a;int status=-1;VERIFY(a.load(L".",status)&&status==0);
  auto p=placeFor(2560,1440);VERIFY(p.ok()&&p.h<760);
  ViewState v;v.open=true;v.count=5;
  int k=0;

@@ -19,7 +19,7 @@ struct Contact {
     bool sent = false;      // message envoye
     AppMs sentAt = 0;
     std::vector<Message> messages;  // conversation conservee telle quelle
-    // 4.1.1 : identite conservee independamment du rendu (avatar pre-rendu = look)
+    // identite conservee independamment du rendu (avatar pre-rendu = look)
     std::string name, phone, portrait;
     Meet meet;
 };
@@ -52,9 +52,10 @@ public:
         ++rev_;
         return static_cast<int>(n_++);
     }
-    // Contact relu depuis le disque (sans reference). false si plein ou avatar deja pris.
+    // Contact relu depuis le disque (sans reference). false si plein, identifiant invalide ou deja present
+    // (le contact refuse rend le fichier "lecture seule" : il n'est jamais reecrit, donc rien n'est perdu).
     bool restore(const Contact& c) {
-        if (n_ == kMax || c.id.empty()) return false;
+        if (n_ == kMax || !validId(c.id)) return false;
         bool lookTaken = c.look >= kMax;
         for (unsigned i = 0; i < n_; ++i) {
             if (c_[i].id == c.id) return false;

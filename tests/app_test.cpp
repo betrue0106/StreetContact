@@ -28,5 +28,14 @@ int main() {
     CHECK(a.sel == 11 && a.scroll == 3);                                 // defilement : 9 lignes visibles
     for (int i = 0; i < 11; ++i) a.press(Key::Up, 0);
     CHECK(a.sel == 0 && a.scroll == 0);
+    // identifiants : seuls A-Z a-z 0-9 - _ (1..64), jamais un morceau de chemin
+    CHECK(validId("sc-1a276c37e73-cc046316") && validId("A_b-9") && validId(std::string(64, 'a')));
+    CHECK(!validId("") && !validId(std::string(65, 'a')) && !validId("..") && !validId("../x") && !validId("..\\x"));
+    CHECK(!validId("a/b") && !validId("a\\b") && !validId("C:x") && !validId(std::string("a\0b", 3)) && !validId("a b"));
+    CHECK(!validId("photo.jpg") && !validId("\xC3\xA9"));
+    {
+        App r; Contact bad; bad.id = "..\\..\\Windows\\x"; Contact good; good.id = "sc-ok";
+        CHECK(!r.restore(bad) && r.restore(good) && r.count() == 1);   // id malveillant : jamais repris
+    }
     std::cout << "app OK\n";
 }

@@ -52,6 +52,7 @@ inline std::wstring uniquePhoto(const std::wstring& path,uint64_t time){
  FindClose(search);return selected;
 }
 inline bool copyPhoto(const std::wstring& dest,uint64_t time,const std::string& id){
+ if(!validId(id))return false;   // l'id devient un nom de fichier : jamais de chemin hors du dossier photos
  std::string bytes;
  auto file=uniquePhoto(gallery(),time);
  if(file.empty()||!jpeg(file,bytes))return false;

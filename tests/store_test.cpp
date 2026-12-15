@@ -267,6 +267,17 @@ int main() {
         ro.edit(0).sent=true; ro.press(Key::Enter,0);
         CHECK(ro.screen==Screen::Thread);
     }
+    // id malveillant dans le JSON : contact non repris, fichier en lecture seule et jamais reecrit
+    {
+        const auto p = fresh(L"r9");
+        const std::string evil = R"({"format":1,"contacts":[{"id":"sc-ok","model":"0x0000000000000001"},{"id":"..\\..\\evil","model":"0x0000000000000002"}]})";
+        CHECK(writeRaw(p, evil));
+        store::Store s(p); App a;
+        const OpenReport r = openStore(s, a);
+        CHECK(r.inFile == 2 && r.loaded == 1 && r.locked && a.readOnly && a.at(0).id == "sc-ok");
+        CHECK(!s.save(toData(a)));
+        std::string after; CHECK(store::readFile(p, after) && after == evil);
+    }
     std::cout << "store OK\n";
     return 0;
 }

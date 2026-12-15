@@ -1,11 +1,11 @@
 #pragma once
-// 2.8 "photo" : partie pure (aucune native), testable hors jeu.
+// "photo" partie pure (aucune native), testable hors jeu.
 #include <cstdint>
 #include "TargetProbe.hpp"
 namespace sc {
 using Ms = std::uint64_t;
 
-// 2.9 : derniere personne humaine cadree, avec son sexe ; les objets ne l'effacent pas.
+// derniere personne humaine cadree, avec son sexe ; les objets ne l'effacent pas.
 struct Seen { Ref ref{}; Word model = 0; bool female = false; };
 // Suit aussi depuis quand la MEME personne reste cadree (trou max kGap entre deux lectures).
 class RecentPerson {
@@ -28,7 +28,7 @@ public:
     Ms held() const { return has_ ? at_ - since_ : 0; }   // duree de cadrage continu
 };
 
-// 2.9b : confirmation F2 apres une photo valide (5 s).
+// confirmation F2 apres une photo valide (5 s).
 class Confirm {
     Seen who_{};
     Ms deadline_ = 0;
@@ -46,7 +46,7 @@ constexpr double kPortraitMax = 2.5;
 constexpr Ms kPortraitHold = 1000;
 inline bool isPortrait(double dist, Ms held) { return dist >= 0.0 && dist <= kPortraitMax && held >= kPortraitHold; }
 
-// 2.8b : derniere personne cadree pendant que le telephone est sorti.
+// derniere personne cadree pendant que le telephone est sorti.
 class RecentSighting {
     Ref ref_{};
     Ms at_ = 0;

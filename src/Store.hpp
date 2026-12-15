@@ -1,5 +1,5 @@
 #pragma once
-// StreetContacts 4.1 : stockage JSON independant (aucune dependance a ViceHook, VISE ou au jeu).
+// stockage JSON independant (aucune dependance a ViceHook, VISE ou au jeu).
 // - Format versionne ; modeles 64 bits ecrits en hexadecimal (aucune perte de precision).
 // - Ecriture : fichier .tmp complet, puis remplacement atomique avec copie .bak (ReplaceFileW).
 // - Lecture : principal -> sinon .bak (le principal illisible est conserve en .corrupt) -> sinon erreur,

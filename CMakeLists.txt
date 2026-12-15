@@ -18,7 +18,7 @@ set_target_properties(StreetContacts PROPERTIES PREFIX "" SUFFIX ".asi" MSVC_RUN
 
 enable_testing()
 foreach(t pad_test watch_test app_test store_test render_test)
-  add_executable(${t} ${t}.cpp)
+  add_executable(${t} tests/${t}.cpp)
   target_compile_features(${t} PRIVATE cxx_std_20)
   target_compile_options(${t} PRIVATE /utf-8 /EHsc)
   target_compile_definitions(${t} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)

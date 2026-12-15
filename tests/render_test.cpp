@@ -1,6 +1,6 @@
-#include "src/View.hpp"
-#include "src/Gallery.hpp"
-#include "src/Screen.hpp"
+#include "../src/View.hpp"
+#include "../src/Gallery.hpp"
+#include "../src/Screen.hpp"
 #include <fstream>
 #include <filesystem>
 #define VERIFY(x) if(!(x))return __LINE__

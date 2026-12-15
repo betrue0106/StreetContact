@@ -1,0 +1,24 @@
+# Fichiers produits par la compilation : ne pas les mettre sur GitHub
+build/
+out/
+*.asi
+*.dll
+*.exe
+*.obj
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.raw
+imports.txt
+
+# Donnees personnelles creees en jeu
+contacts.json
+data/StreetContacts/*.jpg
+
+# Editeurs / systeme
+.vs/
+.vscode/
+Thumbs.db
+desktop.ini
+.DS_Store

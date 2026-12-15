@@ -1,4 +1,4 @@
-#include "src/App.hpp"
+#include "../src/App.hpp"
 #include <iostream>
 #define CHECK(x) do { if(!(x)){std::cerr<<"Failure line "<<__LINE__<<"\n";return 1;} }while(false)
 int main() {

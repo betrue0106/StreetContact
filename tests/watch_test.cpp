@@ -1,5 +1,5 @@
-#include "src/probe/Watch.hpp"
-#include "src/Session.hpp"
+#include "../src/probe/Watch.hpp"
+#include "../src/Session.hpp"
 #include <iostream>
 #include <string>
 #define CHECK(x) do { if(!(x)){std::cerr<<"Failure line "<<__LINE__<<"\n";return 1;} }while(false)

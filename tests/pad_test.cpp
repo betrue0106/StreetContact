@@ -1,5 +1,5 @@
-#include "src/Pad.hpp"
-#include "src/App.hpp"
+#include "../src/Pad.hpp"
+#include "../src/App.hpp"
 #include <cassert>
 int main(){
  using namespace sc;

@@ -1,5 +1,5 @@
 // Tests hors jeu de la sauvegarde 4.1 (les 8 cas demandes par Astra + controles du format).
-#include "src/Persist.hpp"
+#include "../src/Persist.hpp"
 #include <iostream>
 #define CHECK(x) do { if(!(x)){std::cerr<<"Failure line "<<__LINE__<<": " #x "\n";return 1;} }while(false)
 using namespace sc;

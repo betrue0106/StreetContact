@@ -25,13 +25,14 @@ struct Contact {
 };
 
 enum class Screen { List, Detail, Thread };
-enum class Key { None, Up, Down, Enter, Back };
+enum class Key { None, Up, Down, Enter, Back, Left, Right };
 
 class App {
 public:
-    static constexpr unsigned kMax = 12;        // 12 prenoms/avatars prepares
-    static constexpr AppMs kReplyDelay = 2500;  // la reponse arrive 2,5 s apres l'envoi
-    static constexpr unsigned kVisible = 9;     // lignes visibles dans la liste
+    static constexpr unsigned kMax = 12;          // 12 prenoms/avatars prepares
+    static constexpr AppMs kReplyDelay = 2500;    // la reponse arrive 2,5 s apres l'envoi
+    static constexpr unsigned kVisible = 9;       // lignes visibles dans la liste
+    static constexpr AppMs kConfirmDelay = 3000;  // "Confirmer la suppression" expire apres 3 s
 
     bool readOnly = false;
     bool open = false;
@@ -95,9 +96,20 @@ public:
     }
     void close() { open = false; }
 
+    // A appeler a chaque tick : la demande de confirmation de suppression expire.
+    void tick(AppMs now) {
+        if (confirmDelete && (now < confirmAt_ || now - confirmAt_ >= kConfirmDelay)) confirmDelete = false;
+    }
+    // Secondes restantes avant l'expiration de la confirmation (arrondi superieur), 0 si aucune.
+    unsigned confirmLeft(AppMs now) const {
+        if (!confirmDelete || now < confirmAt_ || now - confirmAt_ >= kConfirmDelay) return 0;
+        return unsigned((kConfirmDelay - (now - confirmAt_) + 999) / 1000);
+    }
+
     // Une touche ; renvoie true si l'application l'a utilisee.
     bool press(Key k, AppMs now) {
         if (!open || k == Key::None) return false;
+        tick(now);
         switch (screen) {
         case Screen::List:
             if (k == Key::Back) {
@@ -119,6 +131,14 @@ public:
                 screen = Screen::List;
                 return true;
             }
+            if (k == Key::Left || k == Key::Right) {  // contact precedent / suivant (sans boucler)
+                if (k == Key::Left && sel > 0) --sel;
+                if (k == Key::Right && sel + 1 < n_) ++sel;
+                button = 0;
+                confirmDelete = false;
+                fixScroll();
+                return true;
+            }
             if (readOnly) {
                 if (k == Key::Enter && c_[sel].sent) screen = Screen::Thread;
                 return true;
@@ -130,9 +150,10 @@ public:
             if (k == Key::Enter) {
                 if (button == 0)
                     screen = Screen::Thread;
-                else if (!confirmDelete)
+                else if (!confirmDelete) {
                     confirmDelete = true;
-                else {
+                    confirmAt_ = now;
+                } else {
                     remove(sel);
                     screen = Screen::List;
                     confirmDelete = false;
@@ -164,6 +185,7 @@ private:
     std::array<Contact, kMax> c_{};
     unsigned n_ = 0, rev_ = 0;
     bool pendingSend_ = false;
+    AppMs confirmAt_ = 0;
 
     unsigned freeLook() const {
         for (unsigned l = 0; l < kMax; ++l) {

@@ -66,5 +66,84 @@ int main() {
         good.id = "sc-ok";
         CHECK(!r.restore(bad) && r.restore(good) && r.count() == 1);  // id malveillant : jamais repris
     }
+    // --- liste pleine : ni ajout ni contact relu en plus ---
+    {
+        App f;
+        for (unsigned i = 0; i < App::kMax; ++i) CHECK(f.add({5, i}, 1, "sc-" + std::to_string(i)) == int(i));
+        Contact extra;
+        extra.id = "sc-extra";
+        CHECK(f.add({6, 6}, 1) == -2 && !f.restore(extra) && f.count() == App::kMax);
+    }
+    // --- gauche / droite sur la fiche : contact precedent / suivant, sans boucler ---
+    {
+        App d;
+        d.add({1, 1}, 1, "sc-a");
+        d.add({1, 2}, 1, "sc-b");
+        d.add({1, 3}, 1, "sc-c");
+        d.toggle();
+        CHECK(d.press(Key::Right, 0) && d.screen == Screen::List && d.sel == 0);  // liste : sans effet
+        d.press(Key::Enter, 0);
+        d.press(Key::Right, 0);
+        CHECK(d.screen == Screen::Detail && d.sel == 1);
+        d.press(Key::Right, 0);
+        d.press(Key::Right, 0);
+        CHECK(d.sel == 2);  // dernier : on reste
+        d.press(Key::Left, 0);
+        d.press(Key::Left, 0);
+        d.press(Key::Left, 0);
+        CHECK(d.sel == 0);  // premier : on reste
+        d.press(Key::Down, 0);
+        d.press(Key::Enter, 100);
+        CHECK(d.confirmDelete && d.button == 1);
+        d.press(Key::Right, 200);
+        CHECK(!d.confirmDelete && d.button == 0 && d.sel == 1 && d.count() == 3);  // changer de contact annule
+    }
+    // --- la confirmation de suppression expire (3 s) avec un compte a rebours ---
+    {
+        App e;
+        e.add({1, 1}, 1, "sc-a");
+        e.add({1, 2}, 1, "sc-b");
+        e.toggle();
+        e.press(Key::Enter, 0);
+        e.press(Key::Down, 0);
+        CHECK(e.confirmLeft(1000) == 0);
+        e.press(Key::Enter, 1000);
+        CHECK(e.confirmDelete && e.confirmLeft(1000) == 3 && e.confirmLeft(2001) == 2 && e.confirmLeft(3999) == 1);
+        CHECK(e.confirmLeft(4000) == 0);
+        e.tick(3999);
+        CHECK(e.confirmDelete);
+        e.tick(4000);
+        CHECK(!e.confirmDelete && e.count() == 2);  // expiree : rien n'est supprime
+        e.press(Key::Enter, 4500);                  // nouvel appui : on redemande
+        CHECK(e.confirmDelete && e.count() == 2);
+        e.press(Key::Enter, 7600);                 // trop tard : expiree au moment de l'appui
+        CHECK(e.count() == 2 && e.confirmDelete);  // ... et l'appui a re-arme la confirmation
+        e.press(Key::Enter, 8000);                 // a temps : supprime
+        CHECK(e.count() == 1 && e.screen == Screen::List && !e.confirmDelete);
+        e.toggle();
+        e.toggle();
+        CHECK(!e.confirmDelete);
+        e.tick(1);  // horloge qui recule : jamais bloque en confirmation
+    }
+    // --- lecture seule : on consulte, on ne change rien ---
+    {
+        App r;
+        r.add({1, 1}, 1, "sc-a");
+        r.add({1, 2}, 1, "sc-b");
+        r.readOnly = true;
+        const unsigned rev = r.revision();
+        CHECK(r.add({1, 3}, 1) == -3);
+        r.toggle();
+        r.press(Key::Enter, 0);
+        r.press(Key::Down, 0);
+        r.press(Key::Enter, 0);
+        r.press(Key::Enter, 0);
+        CHECK(r.count() == 2 && !r.confirmDelete && r.button == 0 && r.screen == Screen::Detail);
+        r.press(Key::Enter, 0);
+        CHECK(r.screen == Screen::Detail);  // aucun message envoye : pas de conversation
+        r.press(Key::Right, 0);
+        CHECK(r.sel == 1);  // la navigation reste possible
+        CHECK(r.revision() == rev);
+    }
     std::cout << "app OK\n";
 }

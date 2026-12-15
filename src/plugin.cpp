@@ -94,7 +94,7 @@ Fn coreFn(const char* name) {
     ((table).size >= offsetof(std::remove_reference_t<decltype(table)>, field) + sizeof((table).field) && (table).field)
 
 // ---------------- clavier (thread fenetre : aucune native ici) ----------------
-enum : unsigned { kF2 = 1, kUp = 2, kDown = 4, kEnter = 8, kBack = 16 };
+enum : unsigned { kF2 = 1, kUp = 2, kDown = 4, kEnter = 8, kBack = 16, kLeft = 32, kRight = 64 };
 std::atomic<unsigned> g_keys{0};
 void VISE_CALL onKey(void*, uint32_t vk, int32_t down, uint32_t mods) {
     if (!down || (mods & (VISE_KEY_MOD_REPEAT | VISE_KEY_MOD_ALT | VISE_KEY_MOD_CTRL))) return;
@@ -108,6 +108,12 @@ void VISE_CALL onKey(void*, uint32_t vk, int32_t down, uint32_t mods) {
         break;
     case VK_DOWN:
         bit = kDown;
+        break;
+    case VK_LEFT:
+        bit = kLeft;
+        break;
+    case VK_RIGHT:
+        bit = kRight;
         break;
     case VK_RETURN:
         bit = kEnter;
@@ -432,6 +438,8 @@ void VISE_CALL fiber(void*) {
                 if (e & sc::PDown) padKeys |= kDown;
                 if (e & sc::PAccept) padKeys |= kEnter;
                 if (e & sc::PBack) padKeys |= kBack;
+                if (e & sc::PLeft) padKeys |= kLeft;
+                if (e & sc::PRight) padKeys |= kRight;
             }
             holdBlock = !app.open && held != 0;
         }
@@ -443,7 +451,11 @@ void VISE_CALL fiber(void*) {
             replyAt = 0;
         }
         if (app.open && now >= ignoreUntil) {
-            if (allKeys & (kUp | kDown | kEnter | kBack)) sound((allKeys & kEnter) ? L"select" : L"tick");
+            app.tick(now);  // la confirmation de suppression expire
+            if (allKeys & (kUp | kDown | kEnter | kBack | kLeft | kRight))
+                sound((allKeys & kEnter) ? L"select" : L"tick");
+            if (allKeys & kLeft) app.press(sc::Key::Left, now);
+            if (allKeys & kRight) app.press(sc::Key::Right, now);
             if (allKeys & kUp) app.press(sc::Key::Up, now);
             if (allKeys & kDown) app.press(sc::Key::Down, now);
             if (allKeys & kEnter) app.press(sc::Key::Enter, now);
@@ -564,6 +576,7 @@ void VISE_CALL fiber(void*) {
                  static_cast<unsigned long long>(held), ok ? "confirmation proposee" : "ignoree");
         }
 
+        app.tick(now);
         publish(app, now, app.open);
         g_host.script_wait(0);
     }

@@ -27,7 +27,7 @@ inline constexpr std::uint32_t kGameplay[] = {
     0x7F8D09B8, 0x9959A6F0, 0xF8982F00, 0xF63A17F9, 0x26A18F47, 0x09A92B8B, 0xF6BB7378, 0x424BD2D2,
     0xFEFAB9B4, 0x63A0D258, 0x65D24C98, 0x22E0F7E7, 0x9785CE13, 0x889A626F, 0x4D8FB4C1, 0xFDA83190};
 
-enum PadBit : unsigned { PUp = 1, PDown = 2, PAccept = 4, PBack = 8 };
+enum PadBit : unsigned { PUp = 1, PDown = 2, PAccept = 4, PBack = 8, PLeft = 16, PRight = 32 };
 
 class Pad {
 public:
@@ -53,6 +53,8 @@ public:
             const WORD b = s.Gamepad.wButtons;
             if (b & XINPUT_GAMEPAD_DPAD_UP) bits |= PUp;
             if (b & XINPUT_GAMEPAD_DPAD_DOWN) bits |= PDown;
+            if (b & XINPUT_GAMEPAD_DPAD_LEFT) bits |= PLeft;
+            if (b & XINPUT_GAMEPAD_DPAD_RIGHT) bits |= PRight;
             if (b & XINPUT_GAMEPAD_A) bits |= PAccept;
             if (b & XINPUT_GAMEPAD_B) bits |= PBack;
         }
@@ -66,7 +68,7 @@ public:
             return false;
         };
         return (any(kReadUp) ? PUp : 0u) | (any(kReadDown) ? PDown : 0u) | (any(kReadAccept) ? PAccept : 0u) |
-               (any(kReadBack) ? PBack : 0u);
+               (any(kReadBack) ? PBack : 0u) | (any(kReadLeft) ? PLeft : 0u) | (any(kReadRight) ? PRight : 0u);
     }
     // Coupe les commandes du jeu pour ce tick. Avec XInput, coupe aussi les commandes de menu
     // (pour que le telephone du jeu ne reagisse pas en dessous) ; sinon on en a besoin pour lire.

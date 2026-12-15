@@ -11,6 +11,9 @@ int main() {
     if (p.edges(sc::PDown) != sc::PDown) ++f;  // appui
     if (p.edges(sc::PDown) != 0) ++f;          // maintenu : une seule fois
     if (p.edges(sc::PDown | sc::PBack) != sc::PBack) ++f;
+    if (p.edges(sc::PLeft) != sc::PLeft) ++f;  // gauche / droite (fiche : contact precedent / suivant)
+    if (p.edges(sc::PLeft | sc::PRight) != sc::PRight) ++f;
+    if (p.edges(sc::PRight) != 0) ++f;
     // galerie : dossier trouve sans identifiant code en dur, et lecture pendant que le fichier est ouvert en ecriture
     // ailleurs
     auto g = sc::gallery();

@@ -120,6 +120,20 @@ int main() {
         std::ofstream("glass" + std::to_string(i) + ".raw", std::ios::binary)
             .write((char*)data.data(), std::streamsize(data.size()));
     }
+    // fiche avec la confirmation de suppression en cours (compte a rebours)
+    v.screen = Screen::Detail;
+    v.sent = v.reply = false;
+    v.button = 1;
+    v.confirm = true;
+    v.confirmLeft = 2;
+    {
+        std::vector<unsigned char> data;
+        VERIFY(glass::render(a, v, data));
+        std::ofstream("glass4.raw", std::ios::binary).write((char*)data.data(), std::streamsize(data.size()));
+    }
+    v.button = 0;
+    v.confirm = false;
+    v.confirmLeft = 0;
     v.screen = Screen::List;
     v.count = 12;
     v.sel = 11;

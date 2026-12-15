@@ -22,7 +22,7 @@ struct Entry {
 };
 struct ViewState {
     bool open{}, readOnly{}, confirm{}, sent{}, reply{};
-    unsigned count{}, sel{}, button{};
+    unsigned count{}, sel{}, button{}, confirmLeft{};  // confirmLeft : secondes avant expiration
     Screen screen{};
     std::array<Entry, 12> rows;
     bool operator==(const ViewState&) const = default;
@@ -37,6 +37,7 @@ inline ViewState snapshotOf(const App& a, AppMs t) {
     v.screen = a.screen;
     v.readOnly = a.readOnly;
     v.confirm = a.confirmDelete;
+    v.confirmLeft = a.confirmLeft(t);
     for (unsigned i = 0; i < v.count; i++) {
         const auto& c = a.at(i);
         v.rows[i] = {c.name, c.phone, c.portrait, c.meet.place, c.metAt, c.look};
@@ -211,8 +212,15 @@ struct Painter {
                 int y = 539 + i * 63;
                 ARGB c = i ? danger : blue;
                 card(24, y, 352, 53, 24, on ? c : 0xd9ffffff, white);
-                text(i ? (v.confirm ? L"Confirmer la suppression" : L"Supprimer le contact") : L"Messages", 24, y + 12,
-                     352, 19, on ? 0xffffffff : c, true, true);
+                const std::wstring del = v.confirm
+                                             ? L"Confirmer la suppression (" + std::to_wstring(v.confirmLeft) + L" s)"
+                                             : std::wstring(L"Supprimer le contact");
+                text(i ? del : std::wstring(L"Messages"), 24, y + 12, 352, 19, on ? white : c, true, true);
+                if (i && v.confirm) {  // barre qui se vide jusqu'a l'expiration
+                    const int full = 300, w = int(full * v.confirmLeft / ((App::kConfirmDelay + 999) / 1000));
+                    card(50, y + 44, full, 5, 2, 0x55ffffff);
+                    if (w > 0) card(50, y + 44, w, 5, 2, white);
+                }
             }
         } else {
             avatar(a, e, 163, 85, 74);
@@ -233,8 +241,10 @@ struct Painter {
                 text(L"Envoyer", 24, 591, 352, 19, 0xffffffff, true, true);
             }
         }
-        text(v.readOnly ? L"Lecture seule" : L"↑ ↓   Parcourir      Entrée   Valider      Retour", 12, 676, 376, 15,
-             muted, false, true);
+        const wchar_t* hint = v.readOnly                   ? L"Lecture seule      ← →   Contact"
+                              : v.screen == Screen::Detail ? L"← →   Contact      ↑ ↓   Choisir      Entrée   Valider"
+                                                           : L"↑ ↓   Parcourir      Entrée   Valider      Retour";
+        text(hint, 12, 676, 376, 15, muted, false, true);
     }
 };
 inline bool render(const Assets& a, const ViewState& v, std::vector<unsigned char>& out) {

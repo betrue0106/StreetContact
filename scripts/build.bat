@@ -1,7 +1,9 @@
 @echo off
 rem Compile le plugin (build\Glass.asi) et lance les tests, sans CMake.
-rem Avant : set VISE_SDK=C:\chemin\vers\VISE-...\include   (le dossier qui contient vise.h)
+rem SDK VISE : sdk\VISE-Offline-Luau-0.1.0-windows-x64\include par defaut,
+rem ou set VISE_SDK=C:\chemin\vers\include   (le dossier qui contient vise.h)
 setlocal
+if not defined VISE_SDK set "VISE_SDK=%~dp0..\sdk\VISE-Offline-Luau-0.1.0-windows-x64\include"
 if not defined VISE_SDK (
   echo VISE_SDK n'est pas defini. Exemple : set VISE_SDK=C:\SDK\VISE\include
   exit /b 1

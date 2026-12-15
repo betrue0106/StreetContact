@@ -27,9 +27,10 @@ Il faut Visual Studio Build Tools (C++ x64) et le SDK VISE (le dossier `include`
 **Méthode rapide :**
 
 ```bat
-set VISE_SDK=C:\chemin\vers\VISE\include
 scripts\build.bat
 ```
+
+Le script prend le SDK dans `sdk\VISE-Offline-Luau-0.1.0-windows-x64\include` (dossier local, pas publié sur GitHub). Ailleurs, indique-le avant : `set VISE_SDK=C:\chemin\vers\include`.
 
 Le script compile `build\Glass.asi`, puis compile et lance tous les tests.
 

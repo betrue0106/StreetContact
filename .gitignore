@@ -1,3 +1,6 @@
+# SDK VISE local (pas le notre, ne pas publier)
+sdk/
+
 # Fichiers produits par la compilation : ne pas les mettre sur GitHub
 build/
 out/

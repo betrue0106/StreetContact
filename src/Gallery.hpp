@@ -1,5 +1,6 @@
 #pragma once
 #include "Store.hpp"
+#include "Text.hpp"
 #include <mmsystem.h>
 namespace sc {
 inline constexpr size_t kMaxPhotoBytes=8u<<20;   // 8 Mo : au-dela, ce n'est pas une photo du jeu
@@ -75,7 +76,7 @@ inline bool copyPhoto(const std::wstring& dest,uint64_t time,const std::string& 
  auto file=uniquePhoto(gallery(),time);
  if(file.empty()||!jpeg(file,bytes))return false;
  CreateDirectoryW((dest+L"\\photos").c_str(),nullptr);
- auto name=dest+L"\\photos\\"+std::wstring(id.begin(),id.end())+L".jpg";
+ auto name=dest+L"\\photos\\"+utf16(id)+L".jpg";
  auto h=CreateFileW(name.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
  if(h==INVALID_HANDLE_VALUE)return false;
  DWORD n=0;bool ok=WriteFile(h,bytes.data(),DWORD(bytes.size()),&n,nullptr)&&n==bytes.size()&&FlushFileBuffers(h);

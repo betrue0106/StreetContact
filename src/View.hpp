@@ -1,6 +1,7 @@
-﻿#pragma once
+#pragma once
 #include "App.hpp"
 #include "Text.hpp"
+#include "Screen.hpp"
 #include <windows.h>
 #include <objidl.h>
 #pragma warning(push)
@@ -8,6 +9,7 @@
 #include <gdiplus.h>
 #pragma warning(pop)
 #include <ctime>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <cstring>
@@ -33,11 +35,6 @@ inline ViewState snapshotOf(const App& a,AppMs t){
  }
  if(v.sel<v.count){v.sent=a.at(v.sel).sent;v.reply=a.replied(v.sel,t);}
  return v;
-}
-inline std::wstring wide(const std::string& s){
- int n=MultiByteToWideChar(CP_UTF8,0,s.c_str(),-1,nullptr,0);
- if(!n)return {};
- std::wstring w(n,0);MultiByteToWideChar(CP_UTF8,0,s.c_str(),-1,w.data(),n);w.pop_back();return w;
 }
 // Le rendu est 100 % procedural (formes et textes GDI+) : aucune image fixe n'est requise.
 // Seuls fichiers lus : les portraits photos\<id>.jpg, facultatifs (sans portrait -> pastille de couleur).
@@ -74,7 +71,14 @@ struct Assets{
 };
 namespace glass{
 using namespace Gdiplus;
-constexpr ARGB ink=0xff162034,muted=0xff505e72,blue=0xff1261cd;
+// Palette
+constexpr ARGB ink=0xff162034,muted=0xff505e72,blue=0xff1261cd,danger=0xffba3043,white=0xffffffff,
+ panel=0xbfffffff,selRow=0xf9ffffff,row=0x76ffffff,selBorder=0xff7fb4fc,rowBorder=0xceffffff,heroFill=0x955b9ddb;
+// La maquette est dessinee en 400 x 728 puis agrandie pour remplir l'image kCanvasW x kCanvasH.
+constexpr float kDesignScale=1.36f;
+constexpr ARGB kAvatarColors[]={0xffbe426d,0xffbd5e21,0xff188363,0xff7752ac,0xff087992,0xff3d65bf};
+constexpr unsigned kListRows=6;                    // lignes visibles dans la liste
+constexpr long long kMaxDate=32503680000LL;        // 01/01/3000 : au-dela, date jugee invalide
 struct Painter{
  Graphics& g;
  void card(int x,int y,int w,int h,int r,ARGB color,ARGB border=0){
@@ -103,20 +107,19 @@ struct Painter{
  }
  void avatar(const Assets& a,const Entry& e,int x,int y,int n){
   if(photo(a,e,x,y,n,n,true))return;
-  constexpr ARGB colors[]={0xffbe426d,0xffbd5e21,0xff188363,0xff7752ac,0xff087992,0xff3d65bf};
-  SolidBrush b(colors[e.look%6]);g.FillEllipse(&b,x,y,n,n);text(wide(e.name).substr(0,1),x,y+n/5,n,n*43/100,0xffffffff,true,true);
+  SolidBrush b(kAvatarColors[e.look%std::size(kAvatarColors)]);g.FillEllipse(&b,x,y,n,n);text(utf16(e.name).substr(0,1),x,y+n/5,n,n*43/100,white,true,true);
  }
  void draw(const Assets& a,const ViewState& v){
   g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
   g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
-  g.ScaleTransform(1.36f,1.36f);
+  g.ScaleTransform(kDesignScale,kDesignScale);
   card(2,2,396,724,42,0xe7edf1f8,0xfaffffff);
   card(7,7,386,714,38,0x4effffff,0x9fffffff);
   card(22,24,34,34,17,ink);text(L"S",22,28,34,18,0xffffffff,true,true);
   text(L"StreetContacts",64,29,220,16,ink,true);
   card(301,25,76,32,16,0xbfffffff,0xffffffff);
-  text(std::to_wstring(v.count)+L" / 12",301,30,76,15,blue,true,true);
-  const auto& e=v.rows[v.sel<12?v.sel:0];
+  text(std::to_wstring(v.count)+L" / "+std::to_wstring(App::kMax),301,30,76,15,blue,true,true);
+  const auto& e=v.rows[v.sel<App::kMax?v.sel:0];
   if(v.screen==Screen::List){
    text(L"Contacts",21,72,350,36,ink,true);
    if(!v.count){
@@ -127,29 +130,29 @@ struct Painter{
     text(L"Cadre une passante de près,",22,363,356,17,muted,false,true);
     text(L"prends la photo et confirme avec F2.",16,390,368,17,muted,false,true);
    }
-   unsigned start=v.sel>5?v.sel-5:0;
-   for(unsigned i=start;i<v.count&&i<start+6;++i){
+   unsigned start=v.sel>=kListRows?v.sel-(kListRows-1):0;
+   for(unsigned i=start;i<v.count&&i<start+kListRows;++i){
     const auto& c=v.rows[i];int y=134+int(i-start)*85;bool on=i==v.sel;
-    card(18,y,364,78,23,on?0xf9ffffff:0x76ffffff,on?0xff7fb4fc:0xceffffff);
-    avatar(a,c,32,y+12,54);text(wide(c.name),99,y+10,230,21,ink,true);
-    text(wide(c.phone),99,y+40,235,16,muted);text(L"›",340,y+12,30,31,on?blue:muted);
+    card(18,y,364,78,23,on?selRow:row,on?selBorder:rowBorder);
+    avatar(a,c,32,y+12,54);text(utf16(c.name),99,y+10,230,21,ink,true);
+    text(utf16(c.phone),99,y+40,235,16,muted);text(L"›",340,y+12,30,31,on?blue:muted);
    }
   }else if(v.screen==Screen::Detail){
-   if(!photo(a,e,24,86,352,196,false))card(24,86,352,196,22,0x955b9ddb);
+   if(!photo(a,e,24,86,352,196,false))card(24,86,352,196,22,heroFill);
    card(148,224,104,104,52,0xffffffff);avatar(a,e,152,228,96);
-   text(wide(e.name),10,330,380,30,ink,true,true);text(wide(e.phone),10,373,380,18,muted,false,true);
+   text(utf16(e.name),10,330,380,30,ink,true,true);text(utf16(e.phone),10,373,380,18,muted,false,true);
    card(24,417,352,98,22,0xbfffffff,0xffffffff);
    tm t{};wchar_t date[64]=L"Date inconnue";
-   if(e.date>0&&e.date<32503680000LL&&localtime_s(&t,&e.date)==0)wcsftime(date,64,L"%d/%m/%Y   ·   %H:%M",&t);
+   if(e.date>0&&e.date<kMaxDate&&localtime_s(&t,&e.date)==0)wcsftime(date,64,L"%d/%m/%Y   ·   %H:%M",&t);
    text(date,40,432,320,18,ink,true,true);
-   text(e.place.empty()?L"Lieu indisponible":wide(e.place),35,468,330,16,muted,false,true);
+   text(e.place.empty()?L"Lieu indisponible":utf16(e.place),35,468,330,16,muted,false,true);
    for(int i=0;i<2;++i){
     bool on=v.button==unsigned(i);int y=539+i*63;
-    ARGB c=i?0xffba3043:blue;card(24,y,352,53,24,on?c:0xd9ffffff,0xffffffff);
+    ARGB c=i?danger:blue;card(24,y,352,53,24,on?c:0xd9ffffff,white);
     text(i?(v.confirm?L"Confirmer la suppression":L"Supprimer le contact"):L"Messages",24,y+12,352,19,on?0xffffffff:c,true,true);
    }
   }else{
-   avatar(a,e,163,85,74);text(wide(e.name),12,165,376,25,ink,true,true);
+   avatar(a,e,163,85,74);text(utf16(e.name),12,165,376,25,ink,true,true);
    if(v.sent){
     card(77,244,300,93,26,blue);text(L"Salut, c’était sympa de",94,262,270,18,0xffffffff);text(L"te rencontrer !",94,290,270,18,0xffffffff);
     if(v.reply){text(L"Lu",328,344,45,14,muted);
@@ -163,8 +166,8 @@ struct Painter{
  }
 };
 inline bool render(const Assets& a,const ViewState& v,std::vector<unsigned char>& out){
- out.assign(544*990*4,0);
- Bitmap bm(544,990,544*4,PixelFormat32bppARGB,out.data());
+ out.assign(size_t(kCanvasW)*kCanvasH*4,0);
+ Bitmap bm(kCanvasW,kCanvasH,kCanvasW*4,PixelFormat32bppARGB,out.data());
  {Graphics g(&bm);Painter{g}.draw(a,v);}
  for(size_t i=0;i<out.size();i+=4)std::swap(out[i],out[i+2]);
  return true;

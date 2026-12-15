@@ -25,6 +25,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -36,14 +37,26 @@ using sc::kVersion;
 constexpr sc::Ms kBridgeRetryMs = 2000;                          // pont d'affichage VISE absent
 constexpr sc::Ms kUploadRetryFirstMs = 100, kUploadRetryMaxMs = 2000;   // envoi d'image refuse
 constexpr unsigned kGameUiRetryMs = 1000;                        // interface du jeu pas encore prete
+constexpr sc::Ms kRenderWaitMs = 250;                            // reveil du fil de rendu sans demande
+constexpr sc::Ms kIgnoreAfterOpenMs = 280;                       // touches ignorees juste apres l'ouverture
+constexpr sc::Ms kIgnoreAfterPhoneMs = 300;                      // ... et quand le telephone change d'etat
+constexpr sc::Ms kAimEveryMs = 250;                              // lecture de la cible visee
+constexpr sc::Ms kPortraitRetryMs = 750;                         // photo pas encore ecrite par le jeu
+constexpr sc::Ms kRecentPersonMs = 2000;                         // personne cadree "recemment" pour la photo
+constexpr float kToastSeconds = 4.f;
+constexpr unsigned kLoggedRenders = 3;                           // premiers rendus journalises
+// Journal : une ligne fait au plus kLogLine-1 octets ; au-dela elle est tronquee et finit par "...".
+constexpr size_t kLogLine = 1024;
 vise::Host g_host;
 vise_handle_t g_fiber{}, g_hud{}, g_key{};
 std::atomic<bool> g_stop{false};
 HMODULE g_module = nullptr;
 
 void logf(vise_log_level_t lvl, const char* fmt, ...) {
-    char line[320];
-    va_list ap; va_start(ap, fmt); std::vsnprintf(line, sizeof line, fmt, ap); va_end(ap);
+    char line[kLogLine];
+    va_list ap; va_start(ap, fmt); const int n = std::vsnprintf(line, sizeof line, fmt, ap); va_end(ap);
+    if (n < 0) return;
+    if (size_t(n) >= sizeof line) std::memcpy(line + sizeof line - 4, "...", 4);   // troncature visible
     g_host.log(lvl, std::string(sc::kLogTag) + line);
 }
 sc::Ms nowMs() {
@@ -117,7 +130,7 @@ void renderLoop() {
         sc::ViewState want; sc::Placement place; unsigned gen = 0;
         {
             std::unique_lock<std::mutex> lk(g_mx);
-            g_cv.wait_for(lk, std::chrono::milliseconds(250), [&] {
+            g_cv.wait_for(lk, std::chrono::milliseconds(kRenderWaitMs), [&] {
                 return g_stop.load() || (g_wantSet && g_vw > 0 && (!any || g_want != done || !(sc::placeFor(g_vw, g_vh) == donePlace)));
             });
             if (g_stop) break;
@@ -131,7 +144,7 @@ void renderLoop() {
         if (!sc::glass::render(assets,want,f.rgba)) continue;
         f.state = want; f.place = place; f.serial = ++serial; f.openGen = gen;
         const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-        if (serial <= 3) logf(VISE_LOG_INFO, "rendu #%u : %dx%d en %lld ms", serial, place.cw, place.ch, ms);
+        if (serial <= kLoggedRenders) logf(VISE_LOG_INFO, "rendu #%u : %dx%d en %lld ms", serial, place.cw, place.ch, ms);
         { std::lock_guard<std::mutex> lk(g_mx); g_frame = std::move(f); }
         done = want; donePlace = place; any = true;
     }
@@ -221,7 +234,7 @@ struct GameUi {
     void toast(const char* body) {
         uint32_t id = 0;
         const vise_status_t s = SC_HAS(t, notice_show)
-            ? t.notice_show(t.ctx, VISE_GAMEUI_NOTICE_TOAST, "StreetContacts", body, 0, 4.f, nullptr, 0, &id)
+            ? t.notice_show(t.ctx, VISE_GAMEUI_NOTICE_TOAST, "StreetContacts", body, 0, kToastSeconds, nullptr, 0, &id)
             : VISE_ERR_UNAVAILABLE;
         logf(VISE_LOG_INFO, "notification \"%s\" (%s)", body, s == VISE_OK ? "affichee" : "refusee");
     }
@@ -275,7 +288,7 @@ void VISE_CALL fiber(void*) {
     logf(VISE_LOG_INFO, "tuile enregistree id=0x%08X (%s)", tile, as == VISE_OK ? "posee" : "en attente de l'ouverture du telephone");
 
     sc::PhotoWatch photo;
-    sc::Every aimEvery{250};
+    sc::Every aimEvery{kAimEveryMs};
     sc::RecentPerson recent;
     sc::Confirm confirm;
     sc::Meet meet;
@@ -299,13 +312,13 @@ void VISE_CALL fiber(void*) {
         const bool phone = ui.phoneOpen();
         if (phone != prevPhone) {
             prevPhone = phone;
-            if (app.open) { ignoreUntil = now + 300; logf(VISE_LOG_INFO, "telephone %s, application toujours ouverte", phone ? "ouvert" : "range"); }
+            if (app.open) { ignoreUntil = now + kIgnoreAfterPhoneMs; logf(VISE_LOG_INFO, "telephone %s, application toujours ouverte", phone ? "ouvert" : "range"); }
         }
 
         // ouverture depuis la tuile
         uint32_t opened = 0;
         if (ui.t.phone_app_poll(ui.t.ctx, tile, &opened) == VISE_OK && opened == tile) {
-            ++launches; sound(L"open");ignoreUntil=now+280;
+            ++launches; sound(L"open");ignoreUntil=now+kIgnoreAfterOpenMs;
             confirm.cancel();
             if (!app.open) app.toggle();
             { const int x = pad.readXInput(); pad.sync(x >= 0 ? unsigned(x) : sc::Pad::readGame(inv)); }
@@ -351,7 +364,7 @@ void VISE_CALL fiber(void*) {
             if (r >= 0) { sc::nameNew(app, unsigned(r));
                 auto& c=app.edit(unsigned(r));c.meet=meet;
                 if(sc::copyPhoto(dataDir(),shutter,c.id))c.portrait=c.id+".jpg";
-                else {retryId=c.id;retryTime=shutter;retryAfter=now+750;}
+                else {retryId=c.id;retryTime=shutter;retryAfter=now+kPortraitRetryMs;}
                 logf(VISE_LOG_INFO,"portrait %s",c.portrait.empty()?"indisponible":"OK");
                 sound(L"select"); std::snprintf(msg, sizeof msg, "%s ajoutée à tes contacts", app.at(unsigned(r)).name.c_str()); }
             else std::snprintf(msg, sizeof msg, "%s", r == -1 ? "Déjà dans tes contacts" : "Contacts pleins (12)");
@@ -370,7 +383,7 @@ void VISE_CALL fiber(void*) {
             retryId.clear();
         }
         unsigned sentIndex = 0;
-        if (app.takeSend(sentIndex)) {sc::recordSend(app, sentIndex, sc::unixNow());replyAt=now+2500;}
+        if (app.takeSend(sentIndex)) {sc::recordSend(app, sentIndex, sc::unixNow());replyAt=now+sc::App::kReplyDelay;}
         switch (saver.step(now, app, store)) {
         case sc::Saver::Step::Saved: if (saveFailed) ui.toast("Sauvegarde des contacts rétablie"); saveFailed = false; break;
         case sc::Saver::Step::Failed:
@@ -394,7 +407,7 @@ void VISE_CALL fiber(void*) {
             sc::Seen who{}; sc::Ms age = 0;
             const sc::Ms held = recent.held();
             double dist = -1.0;
-            bool ok = recent.recent(now, 2000, who, age) && who.female;
+            bool ok = recent.recent(now, kRecentPersonMs, who, age) && who.female;
             if (ok) { dist = sc::distanceTo(inv, who.ref); ok = sc::isPortrait(dist, held); }
             recent.clear(); if (ok && !app.readOnly && !app.open) {
                 shutter=sc::wall();met=sc::unixNow();meet={};

@@ -298,13 +298,6 @@ private:
 };
 
 // ---------- fichiers ----------
-inline std::wstring widen(const std::string& u8) {
-    if (u8.empty()) return {};
-    const int n = MultiByteToWideChar(CP_UTF8, 0, u8.data(), int(u8.size()), nullptr, 0);
-    std::wstring w(size_t(n), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, u8.data(), int(u8.size()), w.data(), n);
-    return w;
-}
 inline bool readFile(const std::wstring& p, std::string& out) {
     FILE* f = nullptr;
     if (_wfopen_s(&f, p.c_str(), L"rb") || !f) return false;

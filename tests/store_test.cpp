@@ -174,7 +174,7 @@ int main() {
         CHECK(b.at(0).model == 0x57703B892E19BFB7ull && b.at(1).model == 0xF6D07DE836D2458Bull);
         CHECK(b.at(0).id == "sc-a" && b.at(1).metAt == 1765700100 && b.at(1).look == 1 && b.at(0).persisted);
         CHECK(b.at(0).ref == Ref{});
-        CHECK(d.contacts[0].name == "Maya" && d.contacts[0].phone == "+1 305-555-0142" &&
+        CHECK(d.contacts[0].name == "Valentina" && d.contacts[0].phone == "+1 305-555-0142" &&
               d.contacts[0].portrait.empty());
     }
     // 3) conversations conservees (et texte d'une version future conserve tel quel)
@@ -329,7 +329,7 @@ int main() {
         CHECK(c.name == "Chloé-Marie" && c.phone == "+33 6 00 00 00 00" && c.portrait == "portraits/sc-a.png");
         CHECK(c.meet.place == "Ocean Drive" && c.meet.hasPos && c.meet.x == -1154.6312255859375 &&
               c.meet.y == 2855.78 && c.meet.z == 11.4);
-        CHECK(c.meet.gameDate == "2026-05-02 21:14" && !b.at(1).meet.hasPos && b.at(1).name == "Jade");
+        CHECK(c.meet.gameDate == "2026-05-02 21:14" && !b.at(1).meet.hasPos && b.at(1).name == "Camila");
         CHECK(store::Store(p).save(toData(b)));  // aller-retour complet : rien ne se perd
         App e;
         CHECK(store::Store(p).load(d) == store::LoadResult::Ok && fromData(e, d) == 2 &&

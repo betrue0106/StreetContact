@@ -20,8 +20,14 @@ inline constexpr std::uint32_t kAggressive=0xC91D8B07u;  // joaat("aggressive")
 constexpr unsigned toneFor(std::string_view id,std::uint32_t character) {
     return character==kTimid ? 1u : character ? 2u : tone(id);
 }
-inline std::string variant(std::string_view key,std::string_view id,std::uint32_t character=0) {
-    return std::string(key)+"."+char('1'+toneFor(id,character));
+// 5.5.28 : 5 repliques par ton (cle.T, puis cle.T.2 a cle.T.5). salt = nombre de messages deja echanges :
+// la replique tourne d'un message a l'autre, et deux contacts du meme caractere ne parlent pas pareil.
+inline std::string variant(std::string_view key,std::string_view id,std::uint32_t character=0,std::size_t salt=0) {
+    std::string base=std::string(key)+"."+char('1'+toneFor(id,character));
+    std::uint32_t h=2166136261u;
+    for(char ch:id) h=(h^static_cast<unsigned char>(ch))*16777619u;
+    const unsigned n=unsigned((salt+(h>>8))%5u);
+    return n==0 ? base : base+"."+char('1'+n);
 }
 enum class Reply { None, Greeting, After, Available, Busy };
 struct Pending {

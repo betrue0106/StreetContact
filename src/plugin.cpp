@@ -1021,7 +1021,7 @@ void VISE_CALL fiber(void*) {
                 const int i = indexOf(line.contactId);
                 if (i < 0 || app.readOnly) continue;
                 const std::string key=line.mine ? std::string(line.key) :
-                    sc::dialogue::variant(line.key,line.contactId,app.at(unsigned(i)).meet.character);
+                    sc::dialogue::variant(line.key,line.contactId,app.at(unsigned(i)).meet.character,app.at(unsigned(i)).messages.size());
                 const std::string text = line.minute >= 0 ? sc::trf(key, sc::gameClock(line.minute).c_str())
                                                           : sc::tr(key);
                 app.edit(unsigned(i)).messages.push_back({line.mine, text, sc::unixNow()});
@@ -1042,7 +1042,7 @@ void VISE_CALL fiber(void*) {
             const bool yes=c.pendingReply.kind==sc::dialogue::Reply::Available;
             if(const auto key=c.pendingReply.take(now)) {
                 if(yes) c.available=true;  // les choix "maintenant" / "a la maison" s'ouvrent
-                c.messages.push_back({false,sc::tr(sc::dialogue::variant(key,c.id,c.meet.character)),sc::unixNow()});
+                c.messages.push_back({false,sc::tr(sc::dialogue::variant(key,c.id,c.meet.character,c.messages.size())),sc::unixNow()});
                 app.touch();
                 delivered=true;
             }

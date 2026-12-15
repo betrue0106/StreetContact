@@ -77,7 +77,8 @@ int main() {
         if (!r.empty()) std::cerr << f.path().filename().string() << " refuse : " << r[0] << "\n";
         CHECK(r.empty());
         const auto optionalDialogue = [](std::string_view k) {
-            return k=="invite.status.typing" || k.ends_with(".1") || k.ends_with(".2") || k.ends_with(".3");
+            return k=="invite.status.typing" || k.ends_with(".1") || k.ends_with(".2") || k.ends_with(".3") ||
+                   k.ends_with(".4") || k.ends_with(".5");
         };
         std::size_t required=0;
         // Francais seulement (decision du proprietaire, 15/12) : fr.lang est complet, les autres sont juste valides.
@@ -150,7 +151,7 @@ int main() {
         nameNew(a, 0);
         recordSend(a, 0, 100, en.tr("message.me"), "x");
         CHECK(a.at(0).messages[0].text == "Hey, it was nice to meet you!");
-        CHECK(toData(a).contacts[0].messages[0].text == "Hey, it was nice to meet you!" && a.at(0).name == "Maya");
+        CHECK(toData(a).contacts[0].messages[0].text == "Hey, it was nice to meet you!" && a.at(0).name == "Valentina");
     }
     std::cout << "loc OK\n";
     return 0;

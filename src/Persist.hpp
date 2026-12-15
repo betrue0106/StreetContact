@@ -6,8 +6,9 @@
 #include <cstdio>
 #include <random>
 namespace sc {
-inline const char* const kNames[App::kMax] = {"Maya", "Jade", "Lina", "Ines", "Chloe", "Sara",
-                                              "Nora", "Lea",  "Zoe",  "Emma", "Rose",  "Alba"};
+// 5.5.28 : prenoms latinos, americains et afro-americains (demande du proprietaire).
+inline const char* const kNames[App::kMax] = {"Valentina", "Camila", "Aaliyah", "Ashley", "Gabriela", "Imani",
+                                              "Madison",   "Sofia",  "Jasmine", "Brooke", "Kiara",    "Taylor"};
 inline const char* const kMsgMe = "Salut, c'était sympa de te rencontrer !";
 inline const char* const kMsgHer = "Haha oui, moi aussi ! À bientôt.";
 inline std::string phoneOf(unsigned look) {

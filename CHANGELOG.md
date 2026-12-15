@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.5.28 — Nouveaux prénoms et répliques variées
+
+- 12 nouveaux prénoms pour les nouveaux contacts : Valentina, Camila, Aaliyah, Ashley, Gabriela, Imani, Madison, Sofia, Jasmine, Brooke, Kiara, Taylor. Les contacts déjà enregistrés gardent leur prénom.
+- 120 nouvelles répliques : 5 par situation et par caractère (chaleureuse, sobre, taquine) au lieu d’une. La réplique change d’un message à l’autre et d’un contact à l’autre.
+
 ## 5.5.27 — Passante libérée après un rendez-vous à la maison
 
 - Essai 5.5.26 : au rendez-vous « À la maison », la passante recréée n’entre jamais dans le groupe du joueur ; la libération de fin de rencontre était donc sautée et elle restait figée dans le hall. Elle est maintenant libérée dans ce cas aussi : promenade, puis rendue au jeu. L’arrêt de 750 ms qui suivait effaçait aussi la promenade : il n’est plus donné après une promenade.

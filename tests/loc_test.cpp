@@ -75,15 +75,27 @@ int main() {
         std::vector<std::string> r;
         CHECK(l.loadFile(f.path().wstring(), &r));
         if (!r.empty()) std::cerr << f.path().filename().string() << " refuse : " << r[0] << "\n";
-        CHECK(r.empty() && l.size() == std::size(loc::kFrench));
+        CHECK(r.empty());
+        const auto optionalDialogue = [](std::string_view k) {
+            return k=="invite.status.typing" || k.ends_with(".1") || k.ends_with(".2") || k.ends_with(".3");
+        };
+        std::size_t required=0;
+        // Francais seulement (decision du proprietaire, 15/12) : fr.lang est complet, les autres sont juste valides.
+        for (const auto& e : loc::kFrench)
+            if (f.path().stem()=="fr" || !optionalDialogue(e.key)) ++required;
+        if (f.path().stem()=="fr") CHECK(l.size()>=required);
         if (f.path().stem() == "fr")
             for (const auto& e : loc::kFrench) CHECK(l.tr(e.key) == e.text);
     }
+    CHECK(parseSettings("rencontres = 1").encounters);
+    CHECK(!parseSettings("").vehicles && parseSettings("vehicules = 1").vehicles);
+    CHECK(!parseSettings("").catchUp && parseSettings("rattrapage = 1").catchUp);
+    CHECK(!parseSettings("rencontres = invalid").encounters);
     CHECK(files >= 3);  // fr, en, es
     {
         loc::Catalog en;
         CHECK(en.loadFile((langDir / "en.lang").wstring()));
-        CHECK(en.trf("detail.confirm", 2u) == "Confirm deletion (2 s)" &&
+        CHECK(en.tr("detail.confirm") == "Confirm deletion" &&
               en.tr("list.empty.title") == "First portrait");
     }
     CHECK(!c.loadFile(L"Z:\\nexiste\\pas.lang"));  // absent : false, rien ne change

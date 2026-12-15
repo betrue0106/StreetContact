@@ -11,7 +11,20 @@
 #include <vise_luau.h>
 #include <vise/game_ui.hpp>
 #include "Persist.hpp"
+#include "IdentityProbe.hpp"
 #include "PhotoVise.hpp"
+#include "CompanionVise.hpp"
+#include "ContactCheck.hpp"
+#include "AppearanceVise.hpp"
+#include "OutfitCapture.hpp"
+#include "SpawnVise.hpp"
+#include "HomeTransfer.hpp"
+#include "TrafficLink.hpp"
+#include "CarProbe.hpp"
+#include "Home.hpp"
+#include "GameClock.hpp"
+#include "Reconnect.hpp"
+#include "probe/CompanionProbe.hpp"
 #include "Screen.hpp"
 #include "View.hpp"
 #include "Gallery.hpp"
@@ -99,14 +112,19 @@ Fn coreFn(const char* name) {
     ((table).size >= offsetof(std::remove_reference_t<decltype(table)>, field) + sizeof((table).field) && (table).field)
 
 // ---------------- clavier (thread fenetre : aucune native ici) ----------------
-enum : unsigned { kF2 = 1, kUp = 2, kDown = 4, kEnter = 8, kBack = 16, kLeft = 32, kRight = 64 };
+enum : unsigned { kF2 = 1, kUp = 2, kDown = 4, kEnter = 8, kBack = 16, kLeft = 32, kRight = 64, kReconnect = 128, kSetHome = 256, kCheckHome = 512 };
 std::atomic<unsigned> g_keys{0};
 void VISE_CALL onKey(void*, uint32_t vk, int32_t down, uint32_t mods) {
     if (!down || (mods & (VISE_KEY_MOD_REPEAT | VISE_KEY_MOD_ALT | VISE_KEY_MOD_CTRL))) return;
     unsigned bit = 0;
     switch (vk) {
+    case VK_F3:
+    case VK_F4:
+        if (!(mods & VISE_KEY_MOD_SHIFT)) return;
+        bit = vk == VK_F3 ? kSetHome : kCheckHome;
+        break;
     case VK_F2:
-        bit = kF2;
+        bit = (mods & VISE_KEY_MOD_SHIFT) ? kReconnect : kF2;
         break;
     case VK_UP:
         bit = kUp;
@@ -336,6 +354,7 @@ void publish(const sc::App& app, sc::Ms now, bool visible) {
 }
 
 void VISE_CALL fiber(void*) {
+    if (!g_stop) sc::lot0::diagnose(g_host, &logf);
     sc::Inv inv(g_host);
     GameUi ui;
     for (unsigned tries = 0; !g_stop && !ui.get(); ++tries) {
@@ -375,14 +394,121 @@ void VISE_CALL fiber(void*) {
     logf(VISE_LOG_INFO, "tuile enregistree id=0x%08X (%s)", tile,
          as == VISE_OK ? "posee" : "en attente de l'ouverture du telephone");
 
+    namespace cp = sc::companion;
+    const auto homePath = dataDir() + L"\\home.txt";
+    cp::FootPort port(inv);
+    namespace ride=sc::ride;
+
+    bool retiringRide=false;
+    sc::Ms rideDue=0;
+    port.destination=sc::home::load(homePath);
+    cp::Bridge meetings(port,cp::walkingConfig());
+    sc::invite::Inviter invites({0});      // invitations par message (lot 3), session seulement
+    std::optional<int> gameMinute;
+    sc::Ms clockDue = 0, pollDue = 0;
+    sc::outfit::Capture capture;
+    sc::recreate::SpawnVise spawn(inv,capture);
+    const bool experimental = g_settings.encounters && inv.ready() && cp::supported(g_host);
+    if (g_settings.encounters)
+        logf(VISE_LOG_INFO, "[Rencontres] %s", experimental ? "mode experimental" : "build ou natives incompatibles");
+    ride::TrafficLink traffic(inv,experimental && ride::trafficSupported(g_host));
+    traffic.car.trace=[](const char* msg) { logf(VISE_LOG_INFO,"[Trajet] %s",msg); };
+    ride::Transfer transfer(traffic);
+    logf(VISE_LOG_INFO,"[Trajet] transport domicile disponible=%d",int(traffic.available()));
+    sc::probe::CarProbe carProbe(inv,g_host);
+    carProbe.trace=[](const char* msg) { logf(VISE_LOG_INFO,"[Sonde] %s",msg); };
+    if (experimental) carProbe.logStart();
+    meetings.enable(experimental, nowMs());
+    sc::Word homeHash{};
+    const bool homeTask=experimental && g_host.resolve_native_name("TASK::TASK_GO_TO_COORD_ANY_MEANS",&homeHash)==VISE_OK &&
+        homeHash==cp::vn::TASK::TASK_GO_TO_COORD_ANY_MEANS;
+    sc::Ms homeCheckDue=0;
+    bool homeReady=false, inHomeZone=false;
+    const bool inspectGroup=experimental && cp::groupSupported(g_host);
+    const bool useClock = experimental && sc::clockAvailable(g_host);
+    const bool captureEnabled = experimental && g_settings.outfitCapture && capture.enable(g_host);
+    const bool spawnEnabled = captureEnabled && g_settings.respawn && spawn.enable(g_host);
+    spawn.trace=[](const char* why) { logf(VISE_LOG_INFO, "[Recreation] %s", why); };
+    port.nativeGroup=experimental && g_settings.nativeGroup && cp::membershipSupported(g_host) && cp::vehicleSupported(g_host);
+    sc::Word offsetHash{};
+    port.closeGroup=port.nativeGroup && g_host.resolve_native_name("ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS",&offsetHash)==VISE_OK &&
+        offsetHash==cp::vn::ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS;
+    logf(VISE_LOG_INFO,"[Marche] proximite=%d",int(port.closeGroup));
+    port.traceGroup=[](const char* msg) { logf(VISE_LOG_INFO,"[Groupe] %s",msg); };
+    logf(VISE_LOG_INFO,"[Groupe] mode natif=%d",int(port.nativeGroup));
+    {
+        sc::Word buddyHash{}, sameHash{};
+        port.buddy=port.nativeGroup && g_settings.buddy &&
+            g_host.resolve_native_name("PED::_SET_BLOCK_EVENTS_FOR_BUDDY_PEDS",&buddyHash)==VISE_OK && buddyHash==cp::vn::PED::_SET_BLOCK_EVENTS_FOR_BUDDY_PEDS &&
+            g_host.resolve_native_name("PED::_ARE_BOTH_PEDS_IN_SAME_BUDDY_GROUP",&sameHash)==VISE_OK && sameHash==cp::vn::PED::_ARE_BOTH_PEDS_IN_SAME_BUDDY_GROUP;
+        // Liberation complete (5.5.14) : ces natives doivent exister avec le meme hash, sinon pas de lien buddy du tout.
+        const std::pair<const char*,sc::Word> release[]{
+            {"PED::_SET_ENABLE_BUDDY_MODE",cp::vn::PED::_SET_ENABLE_BUDDY_MODE},
+            {"PED::_BUDDY_REMOVE_PED",cp::vn::PED::_BUDDY_REMOVE_PED},
+            {"PED::_CLEAR_BUDDY_BLIP",cp::vn::PED::_CLEAR_BUDDY_BLIP},
+            {"PED::_HAS_BUDDY_GROUP",cp::vn::PED::_HAS_BUDDY_GROUP}};
+        for(const auto& [name,want]:release) {
+            sc::Word h{};
+            if(g_host.resolve_native_name(name,&h)!=VISE_OK || h!=want) port.buddy=false;
+        }
+        // Retraits supplementaires (5.5.17) : facultatifs, utilises seulement si les quatre natives existent.
+        const std::pair<const char*,sc::Word> extra[]{
+            {"PED::_REMOVE_FOLLOWER_FROM_PED",cp::vn::PED::_REMOVE_FOLLOWER_FROM_PED},
+            {"PED::_BUDDY_CLEAR_PEDS",cp::vn::PED::_BUDDY_CLEAR_PEDS},
+            {"PED::_SET_PED_PLAYER_ALLY",cp::vn::PED::_SET_PED_PLAYER_ALLY},
+            {"PED::_CLEAR_BUDDY_BLIP",cp::vn::PED::_CLEAR_BUDDY_BLIP}};
+        port.releaseExtra=port.buddy;
+        for(const auto& [name,want]:extra) {
+            sc::Word h{};
+            if(g_host.resolve_native_name(name,&h)!=VISE_OK || h!=want) port.releaseExtra=false;
+        }
+        logf(VISE_LOG_INFO,"[Groupe] lien buddy=%d retraits supplementaires=%d",int(port.buddy),int(port.releaseExtra));
+    }
+    // Mesure d'identite (lecture seule) : natives confirmees une fois, au demarrage.
+    const unsigned identityNatives = inv.ready() ? sc::identity::verify(g_host) : 0u;
+    {
+        unsigned confirmed = 0;
+        for (unsigned m = identityNatives; m; m &= m - 1) ++confirmed;
+        logf(VISE_LOG_INFO, "[Identite+] natives confirmees=%u/%u (masque %02X)", confirmed,
+             unsigned(sc::identity::kCount), identityNatives);
+    }
+    port.traceWalk=[](const char* reason,float gap,float speed) {
+        logf(VISE_LOG_INFO,"[Marche] %s distance=%.2f vitesse=%.2f",reason,gap,speed);
+    };
+    port.traceAcquire=[](const char* cause,float meters) {
+        logf(VISE_LOG_INFO,"[Rencontres] controle=%s distance=%.2f",cause,meters);
+    };
+    port.traceCar=[](const char* status,int seat) { logf(VISE_LOG_INFO,"[Voiture] %s (siege=%d)",status,seat); };
+    port.vehicles=experimental && g_settings.vehicles && cp::vehicleSupported(g_host);
+    if (g_settings.vehicles) logf(VISE_LOG_INFO,"[Suivi] vehicules=%d",int(port.vehicles));
+    port.catchUp=spawnEnabled && g_settings.catchUp && cp::catchUpSupported(g_host);
+    if (g_settings.catchUp) logf(VISE_LOG_INFO,"[Suivi] rattrapage=%d",int(port.catchUp));
+    sc::recreate::Service recreate(spawnEnabled ? &spawn : nullptr);
+    if (experimental) logf(VISE_LOG_INFO, "[Identite] capture=%d recreation=%d horloge=%d",
+        int(captureEnabled), int(recreate.available()), int(useClock));
+    sc::Ms nextStep = 0;
     sc::PhotoWatch photo;
     sc::Every aimEvery{kAimEveryMs};
     sc::RecentPerson recent;
     sc::Confirm confirm;
+    std::string reconnectId;
+    sc::OutfitKey proposedKey{};
+    auto photoKey=[&](const sc::Seen& who) {
+        sc::Contact current;
+        current.ref=who.ref;
+        current.model=who.model;
+        return captureEnabled ? capture.sample(inv,current) : sc::OutfitKey{};
+    };
+    auto samplePhoto = [&](const sc::Seen& who) {
+        sc::Contact current;
+        current.ref = who.ref;
+        current.model = who.model;
+        return sc::captureAppearance(g_host, inv, current);
+    };
     uint64_t shutter = 0, retryTime = 0, retryAfter = 0;
     std::string retryId;
     long long met = 0;
-    sc::Ms replyAt = 0, ignoreUntil = 0;
+    sc::Ms ignoreUntil = 0;
     auto sound = [](const char* name) { g_sound.play(name, nowMs()); };
     sc::Ref lastRef{};
     int lastClass = -1;
@@ -446,11 +572,9 @@ void VISE_CALL fiber(void*) {
         }
         const unsigned allKeys = keys | padKeys;
 
+        const bool wasDetail = app.open && app.screen == sc::Screen::Detail;
+        const unsigned priorRow = app.sel;
         // navigation
-        if (replyAt && now >= replyAt) {
-            sound("reply");
-            replyAt = 0;
-        }
         if (app.open && now >= ignoreUntil) {
             app.tick(now);  // la confirmation de suppression expire
             if (allKeys & (kUp | kDown | kEnter | kBack | kLeft | kRight))
@@ -466,14 +590,45 @@ void VISE_CALL fiber(void*) {
             }
         }
 
+        // Une lecture a l'ouverture / au changement de fiche, jamais de reservation.
+        if (app.open && app.screen == sc::Screen::Detail && app.sel < app.count() &&
+            (!wasDetail || priorRow != app.sel) && inv.ready()) {
+            const auto result = sc::inspectContact(
+                app.at(app.sel), [&](const sc::Ref& ref, sc::Seen& seen) { return sc::classify(inv, ref, seen) == 1; },
+                [&](const sc::Ref& ref) { return sc::distanceTo(inv, ref); });
+            logf(VISE_LOG_INFO, "[Lot0] fiche : %s", sc::matchLabel(result));
+        }
+
         // F2 apres une photo valide
-        if ((keys & kF2) && !app.readOnly && confirm.armed(now)) {
+        if ((keys & kReconnect) && !app.readOnly && confirm.armed(now) && !reconnectId.empty()) {
+            sc::Seen who{};
+            const bool ok = confirm.take(now, who) && meetings.state().enabled() &&
+                meetings.state().phase() == cp::Phase::Idle && port.worldReady() &&
+                (proposedKey.valid() ?
+                    (photoKey(who)==proposedKey && sc::confirmUpgrade(app,reconnectId,who.ref,who.model,samplePhoto(who),proposedKey)) :
+                    sc::reconnect(app, reconnectId, who.ref, who.model, samplePhoto(who)));
+            if (ok) {
+                sound("select");
+            }
+            ui.toast(sc::tr(ok ? (proposedKey.valid() ? "reconnect.updated" : "reconnect.ok") : "reconnect.failed").c_str());
+            reconnectId.clear();
+        } else if ((keys & kF2) && !app.readOnly && confirm.armed(now)) {
             sc::Seen who{};
             confirm.take(now, who);
             const int r = app.add(who.ref, who.model, sc::newId(), met);
             std::string msg;
             if (r >= 0) {
                 sc::nameNew(app, unsigned(r));
+                if (experimental && port.worldReady()) {
+                    auto& added = app.edit(unsigned(r));
+                    added.meet.appearance = sc::captureAppearance(g_host, inv, added);
+                    if (captureEnabled) {
+                        added.meet.outfitKey = capture.sample(inv, added);
+                        logf(VISE_LOG_INFO, "[Identite] cle complete=%d", int(added.meet.outfitKey.valid()));
+                    }
+                    logf(VISE_LOG_INFO, "[Apparence] tenue=%u empreinte=%u",
+                         unsigned(added.meet.appearance.outfit != 0), unsigned(added.meet.appearance.visual != 0));
+                }
                 auto& c = app.edit(unsigned(r));
                 if (sc::copyPhoto(dataDir(), shutter, c.id))
                     c.portrait = c.id + ".jpg";
@@ -483,6 +638,23 @@ void VISE_CALL fiber(void*) {
                     retryAfter = now + kPortraitRetryMs;
                 }
                 logf(VISE_LOG_INFO, "portrait %s", c.portrait.empty() ? "indisponible" : "OK");
+                if (identityNatives && port.worldReady()) {  // ce que le jeu sait d'elle
+                    const auto id = sc::identity::read(inv, identityNatives, who.ref, static_cast<std::uint32_t>(who.model));
+                    // Fiche : taille reelle (1 m a 2,5 m) et caractere du jeu ; le reste reste dans le journal.
+                    if (id.called[sc::identity::Height] && id.height >= 1.f && id.height <= 2.5f)
+                        c.meet.heightCm = int(id.height * 100.f + .5f);
+                    if (id.called[sc::identity::Interaction]) c.meet.character = id.interaction;
+                    app.touch();
+                    logf(VISE_LOG_INFO,
+                         "[Identite+] %s | nom=%08X type=%08X nomModele=%08X texte0=\"%s\" texte1=\"%s\" brut0=%s brut1=%s",
+                         c.name.c_str(), id.nameHash, id.nameType, id.modelName, id.text[0].c_str(), id.text[1].c_str(),
+                         id.raw[0].c_str(), id.raw[1].c_str());
+                    logf(VISE_LOG_INFO,
+                         "[Identite+] %s | voix=%08X personnalite=%08X interaction=%08X taille=%.3f masse=%.2f modele=%08X appels=%d%d%d%d%d%d%d%d",
+                         c.name.c_str(), id.voice, id.personality, id.interaction, double(id.height), double(id.mass),
+                         static_cast<unsigned>(who.model), int(id.called[0]), int(id.called[1]), int(id.called[2]),
+                         int(id.called[3]), int(id.called[4]), int(id.called[5]), int(id.called[6]), int(id.called[7]));
+                }
                 sound("select");
                 msg = sc::trf("toast.added", app.at(unsigned(r)).name.c_str());
             } else
@@ -505,8 +677,16 @@ void VISE_CALL fiber(void*) {
         }
         unsigned sentIndex = 0;
         if (app.takeSend(sentIndex)) {
-            sc::recordSend(app, sentIndex, sc::unixNow(), sc::tr("message.me"), sc::tr("message.her"));
-            replyAt = now + sc::App::kReplyDelay;
+            // "Contacter" : premier message (rencontre) ou relance ; elle repond dispo seulement si elle peut venir.
+            auto& c=app.edit(sentIndex);
+            const bool first=std::none_of(c.messages.begin(),c.messages.end(),[](const sc::Message& m){return m.mine;});
+            c.messages.push_back({true,sc::tr(first ? "message.me" : "contact.me"),sc::unixNow()});
+            const bool canCome=experimental && meetings.state().enabled() && !app.readOnly &&
+                meetings.state().phase()==cp::Phase::Idle && !recreate.busy() &&
+                (sc::App::sessionContact(c) || recreate.eligible(c));
+            c.available=false;
+            c.pendingReply.contact(c.id,now,canCome);
+            app.touch();
         }
         switch (saver.step(now, app, store)) {
         case sc::Saver::Step::Saved:
@@ -545,6 +725,7 @@ void VISE_CALL fiber(void*) {
         }
         if (newPhoto) {
             confirm.cancel();
+            reconnectId.clear();
             sc::Seen who{};
             sc::Ms age = 0;
             const sc::Ms held = recent.held();
@@ -559,16 +740,326 @@ void VISE_CALL fiber(void*) {
                 shutter = sc::wall();
                 met = sc::unixNow();
                 confirm.arm(who, now);
-                ui.toast(sc::tr("toast.photo.ready").c_str());
+                std::string prompt = sc::tr("toast.photo.ready");
+                if (experimental && meetings.state().enabled() && meetings.state().phase() == cp::Phase::Idle &&
+                    port.worldReady()) {
+                    proposedKey={};
+                    const auto observed=samplePhoto(who);
+                    const auto key=photoKey(who);
+                    if (const auto legacy=sc::upgradeIndex(app,who.ref,who.model,observed,key)) {
+                        proposedKey=key;
+                        reconnectId=app.at(*legacy).id;
+                        prompt=sc::trf("reconnect.upgrade",app.at(*legacy).name.c_str());
+                    } else if (const auto i = sc::reconnectIndex(app, who.ref, who.model, observed)) {
+                        reconnectId = app.at(*i).id;
+                        prompt = sc::trf("reconnect.prompt", app.at(*i).name.c_str());
+                    }
+                }
+                ui.toast(prompt.c_str());
             }
             logf(VISE_LOG_INFO, "photo femme=%d dist=%.2f tenue=%llu ms -> %s", who.female ? 1 : 0, dist,
                  static_cast<unsigned long long>(held), ok ? "confirmation proposee" : "ignoree");
         }
 
+        if (experimental) {
+            if (app.homeNotice) {
+                ui.toast(sc::tr(app.homeNotice).c_str());
+                app.homeNotice=nullptr;
+            }
+            if (keys & (kSetHome | kCheckHome)) {
+                auto homeAction = [&]() -> std::string {
+                    if (!port.worldReady()) return sc::tr("home.unavailable");
+                    const auto player = sc::me(inv);
+                    if (!player.valid() || sc::askBool(inv,sc::nid::IsDead,player)!=0)
+                        return sc::tr("home.unavailable");
+                    const auto v = inv.try_call<vise::Vec3>(sc::nid::Coords,player,false);
+                    if (!v || !sc::home::Point{v->x,v->y,v->z}.valid()) return sc::tr("home.unavailable");
+                    const sc::home::Point here{v->x,v->y,v->z};
+                    if (keys & kCheckHome) {
+                        auto home = sc::home::load(homePath);
+                        return home ? sc::trf("home.distance",double(home->distance(here))) : sc::tr("home.missing");
+                    }
+                    if (app.readOnly || recreate.busy() || recreate.draining() || !invites.activeContact().empty() ||
+                        meetings.state().phase()!=cp::Phase::Idle ||
+                        sc::askBool(inv,cp::vn::PED::IS_PED_ON_FOOT,player)!=1 ||
+                        sc::askBool(inv,cp::vn::ENTITY::IS_ENTITY_IN_AIR,player)!=0)
+                        return sc::tr("home.unavailable");
+                    if (!sc::home::save(homePath,here)) return sc::tr("home.failed");
+                    port.destination=here;
+                    return sc::tr("home.saved");
+                };
+                ui.toast(homeAction().c_str());
+            }
+            if (!transfer.active() && traffic.busy() && port.worldReady()) traffic.drain(now);
+            if (experimental && port.worldReady()) { carProbe.learn(now); carProbe.tick(now); }
+            if (retiringRide && !traffic.busy()) {
+                recreate.close(app);
+                retiringRide=false;
+            }
+            if (recreate.draining() && now >= pollDue) {
+                pollDue = now + 250;
+                recreate.drain(port.worldReady());
+                if (recreate.faulted()) logf(VISE_LOG_WARN, "[Identite] nettoyage incertain, recreation suspendue");
+            }
+            if (useClock && now >= clockDue) {
+                clockDue = now + 500;
+                gameMinute = port.worldReady() ? sc::gameMinuteOfDay(inv) : std::nullopt;
+            }
+            auto indexOf = [&](const std::string& id) -> int {
+                for (unsigned i = 0; i < app.count(); ++i)
+                    if (app.at(i).id == id) return int(i);
+                return -1;
+            };
+            auto nameOf = [&](const std::string& id) {
+                const int i = indexOf(id);
+                return i < 0 ? std::string{} : app.at(unsigned(i)).name;
+            };
+            const bool busy = meetings.state().phase() != cp::Phase::Idle;
+            // C4 : double appui silencieux, rencontre en cours et fonction coupee expliquees.
+            auto explain = [&](cp::Answer a) {
+                if (a == cp::Answer::Accepted || a == cp::Answer::NoOp) return;
+                if (a == cp::Answer::Busy) {
+                    const auto other = nameOf(meetings.state().activeContact().empty()
+                                                  ? invites.activeContact()
+                                                  : meetings.state().activeContact());
+                    ui.toast(sc::trf("meet.busy", other.c_str()).c_str());
+                } else
+                    ui.toast(sc::tr(a == cp::Answer::Disabled ? "meet.disabled" : "meet.failed").c_str());
+            };
+            bool input = app.pending.has_value();
+            if (input) {
+                if(transfer.active() || retiringRide) explain(cp::Answer::Busy);
+                else explain(meetings.request(*app.pending, now));
+                app.pending.reset();
+            }
+            // invitations : demande de l'application, reponse differee, revalidation avant Start
+            if (!invites.activeContact().empty() && indexOf(invites.activeContact()) < 0)
+                invites.contactRemoved(invites.activeContact());
+            if (app.inviteAsk) {
+                const auto ask = std::move(*app.inviteAsk);
+                app.inviteAsk.reset();
+                using IA = sc::invite::Answer;
+                if (ask.home && !ask.cancel && invites.activeContact().empty()) {
+                    port.destination=sc::home::load(homePath);
+                    homeCheckDue=0;
+                }
+                const IA a = ask.home && !homeTask ? IA::Disabled : ask.cancel ? invites.cancel(ask.id, now)
+                                        : invites.invite(ask.id, now, meetings.state().enabled(), app.readOnly,
+                                                         meetings.state().phase()!=cp::Phase::Idle || recreate.busy(),
+                                                         ask.inMinutes, gameMinute, ask.home);
+                if (a==IA::Accepted && !ask.cancel) {
+                    const int row=indexOf(ask.id);
+                    if(row>=0) app.edit(unsigned(row)).pendingReply={};
+                    app.invitationAccepted(ask.id,now);
+                }
+                if (a == IA::Busy)
+                    explain(cp::Answer::Busy);
+                else if (a == IA::Disabled)
+                    explain(cp::Answer::Disabled);
+                else if (a != IA::Accepted && a != IA::NoOp)
+                    ui.toast(sc::tr(a == IA::ReadOnly ? "meet.readonly" : a == IA::NoClock ? "meet.noclock"
+                                                                                          : "meet.failed")
+                                 .c_str());
+            }
+            {
+                sc::invite::Eligibility ok;
+                const auto& id = invites.activeContact();
+                const int i = id.empty() ? -1 : indexOf(id);
+                if (i >= 0 && meetings.state().enabled() && !app.readOnly && !busy) {
+                    const auto& c = app.at(unsigned(i));
+                    ok.now = ok.later = sc::App::sessionContact(c) || recreate.eligible(c);
+                }
+                const bool graceBefore=invites.grace();
+                if (invites.atHome() && (invites.status(id)==sc::invite::Status::Scheduled ||
+                    invites.status(id)==sc::invite::Status::Sent || graceBefore)) {
+                    if(now>=homeCheckDue) {
+                        homeCheckDue=now+250;
+                        inHomeZone=homeTask && port.atHome();
+                        homeReady=false;
+                        if(inHomeZone && i>=0) {
+                            const auto& c=app.at(unsigned(i));
+                            // Start rechecks the handle before archiving. An absent session
+                            // contact cannot already be standing at the door.
+                            const bool canRecall=recreate.available() && !recreate.busy() &&
+                                sc::App::sessionContact(c) && c.meet.outfitKey.valid() &&
+                                sc::definitelyGone(inv,c.ref,static_cast<std::uint32_t>(c.model));
+                            homeReady=canRecall || recreate.eligible(c) || port.availableAtDoor(c);
+                        }
+                    }
+                    ok.homeReady=homeReady;
+                }
+                invites.tick(now, ok, gameMinute);
+                if(!graceBefore && invites.grace())
+                    ui.toast(sc::tr(inHomeZone ? "home.search" : "home.required").c_str());
+                if(graceBefore && !invites.grace() && invites.status(id)==sc::invite::Status::Failed)
+                    ui.toast(sc::tr("home.expired").c_str());
+                for (const auto& intent : invites.takeIntents()) {
+                    const int row = indexOf(intent.contactId);
+                    if (intent.kind==cp::IntentKind::End && transfer.active() &&
+                        transfer.ticket().contact==intent.contactId) continue;
+                    if (intent.kind == cp::IntentKind::End && recreate.busy() && !recreate.attached() &&
+                        recreate.contact() == intent.contactId) {
+                        recreate.close(app);
+                        continue;
+                    }
+                    if (intent.kind==cp::IntentKind::Start && intent.mode==cp::Mode::HomeMeet && !port.atHome()) {
+                        invites.startAnswered(intent.contactId,cp::Answer::NotReady,now);
+                        ui.toast(sc::tr("home.required").c_str());
+                        continue;
+                    }
+                    // Trop loin, le jeu l'a fait disparaitre : on la recree au lieu d'echouer.
+                    if (intent.kind == cp::IntentKind::Start && row >= 0 && recreate.available() && !recreate.busy() &&
+                        sc::App::sessionContact(app.at(unsigned(row))) && port.worldReady() &&
+                        sc::definitelyGone(inv, app.at(unsigned(row)).ref,
+                                           static_cast<std::uint32_t>(app.at(unsigned(row)).model)) &&
+                        app.archive(unsigned(row)))
+                        logf(VISE_LOG_INFO, "[Identite] passante retiree du monde par le jeu : recreation");
+                    if (intent.kind == cp::IntentKind::Start && row >= 0 && app.at(unsigned(row)).persisted) {
+                        spawn.door=intent.mode==cp::Mode::HomeMeet ? port.destination : std::nullopt;
+                        if (!recreate.begin(app.at(unsigned(row)), now, port.worldReady()))
+                            invites.startAnswered(intent.contactId, cp::Answer::NotReady, now);
+                        continue;
+                    }
+                    const auto a = meetings.request(intent, now);
+                    if (intent.kind == cp::IntentKind::Start) invites.startAnswered(intent.contactId, a, now);
+                    input = true;
+                }
+            }
+            auto startWalking=[&](const std::string& id) {
+                const auto mode=invites.atHome() ? cp::Mode::HomeMeet : cp::Mode::JoinMe;
+                const auto reply=meetings.request({cp::IntentKind::Start,id,mode},now);
+                invites.startAnswered(id,reply,now);
+                if(reply!=cp::Answer::Accepted) recreate.close(app);
+                input=true;
+            };
+            if(transfer.active() && (now>=rideDue || invites.activeContact()!=transfer.ticket().contact)) {
+                rideDue=now+250;
+                const auto t=transfer.ticket();
+                const int row=indexOf(t.contact);
+                const bool valid=row>=0 && !app.readOnly && meetings.state().enabled() &&
+                    meetings.state().phase()==cp::Phase::Idle && recreate.attached() &&
+                    recreate.contact()==t.contact && app.at(unsigned(row)).ref==t.guest &&
+                    port.destination==t.door && port.worldReady() && port.atHome();
+                const auto result=transfer.update(now,valid,invites);
+                if(result==ride::Action::ReleaseAndWalk || result==ride::Action::Walk) {
+                    logf(VISE_LOG_INFO,"[Trajet] %s",result==ride::Action::Walk ?
+                        "aucune montee, approche a pied" : "sortie confirmee, approche a pied");
+                    startWalking(t.contact);
+                } else if(result==ride::Action::CancelSafely) {
+                    logf(VISE_LOG_INFO,"[Trajet] interruption, liberation du transport");
+                    invites.startAnswered(t.contact,cp::Answer::NotReady,now);
+                    retiringRide=traffic.busy();
+                    if(!retiringRide) recreate.close(app);
+                } else if(result==ride::Action::Exit)
+                    logf(VISE_LOG_INFO,"[Trajet] arret confirme, descente demandee");
+            }
+            if (recreate.busy() && !recreate.attached()) {
+                const auto pendingId = recreate.contact();
+                if (invites.activeContact() != pendingId || !meetings.state().enabled()) {
+                    recreate.close(app);
+                } else if (now >= pollDue) {
+                    pollDue = now + 250;
+                    const auto result = recreate.tick(app, now, invites.atHome() ? port.atHome() : port.worldReady());
+                    if (result == sc::recreate::Progress::Ready) {
+                        const int row=indexOf(pendingId);
+                        if (experimental && invites.atHome() && row>=0) carProbe.start(now,app.at(unsigned(row)).model);
+                        const auto action=invites.atHome() && port.destination && row>=0 ?
+                            transfer.start(now,pendingId,app.at(unsigned(row)).ref,*port.destination,port.atHome()) :
+                            ride::Action::Walk;
+                        if(action==ride::Action::Book) {
+                            rideDue=now+250;
+                            logf(VISE_LOG_INFO,"[Trajet] recherche de voiture pour le domicile");
+                        } else if(action==ride::Action::Walk) startWalking(pendingId);
+                        else {
+                            invites.startAnswered(pendingId,cp::Answer::NotReady,now);
+                            recreate.close(app);
+                        }
+                    } else if (result == sc::recreate::Progress::Failed) {
+                        logf(VISE_LOG_WARN, "[Identite] creation refusee, non confirmee ou expiree (%s)", recreate.why);
+                        invites.startAnswered(pendingId, cp::Answer::NotReady, now);
+                    }
+                }
+            }
+            if (input || (meetings.state().phase() != cp::Phase::Idle && now >= nextStep)) {
+                port.now = now;
+                nextStep = now + (meetings.state().phase()==cp::Phase::Follow ? 100 : 250);
+                for (const auto& event : meetings.step(app, now)) {
+                    using Kind = cp::EventKind;
+                    const char* key = nullptr;
+                    switch (event.kind) {
+                    case Kind::OnTheWay: {
+                        key = "meet.coming";
+                        const int row=indexOf(event.contactId);
+                        if(inspectGroup && row>=0 && port.worldReady()) {
+                            const auto role=cp::groupRole(inv,app.at(unsigned(row)).ref);
+                            logf(VISE_LOG_INFO,"[Groupe] role=%s",role==cp::GroupRole::Leader ? "leader" :
+                                role==cp::GroupRole::Member ? "membre" : role==cp::GroupRole::Alone ? "seule" : "inconnu");
+                        }
+                        break;
+                    }
+                    case Kind::WithYou: key = invites.atHome() ? "home.here" : "meet.near"; break;
+                    case Kind::Failed: key = "meet.failed"; break;
+                    case Kind::Ended: key = "meet.ended"; break;
+                    default: break;
+                    }
+                    if (key) ui.toast(sc::tr(key).c_str());
+                    logf(VISE_LOG_INFO, "[Rencontres] evenement=%u raison=%u", unsigned(event.kind), unsigned(event.reason));
+                    if(invites.successfulEnd(event) && !app.readOnly) {
+                        const int row=indexOf(event.contactId);
+                        if(row>=0) app.edit(unsigned(row)).pendingReply.after(now);
+                    }
+                    invites.onEvent(event, now);
+                }
+                if (const auto hint=port.takeCarHint()) ui.toast(hint);
+                if (meetings.state().phase() == cp::Phase::Idle) {
+                    port.reset();
+                    if (recreate.attached() && !transfer.active() && !retiringRide) recreate.close(app);
+                }
+            }
+            // messages de l'invitation : traduits au moment de l'ajout, puis conserves tels quels
+            for (const auto& line : invites.takeLines()) {
+                const int i = indexOf(line.contactId);
+                if (i < 0 || app.readOnly) continue;
+                const std::string key=line.mine ? std::string(line.key) :
+                    sc::dialogue::variant(line.key,line.contactId,app.at(unsigned(i)).meet.character);
+                const std::string text = line.minute >= 0 ? sc::trf(key, sc::gameClock(line.minute).c_str())
+                                                          : sc::tr(key);
+                app.edit(unsigned(i)).messages.push_back({line.mine, text, sc::unixNow()});
+                app.touch();
+                if (!line.mine) sound("reply");
+            }
+            app.syncMeeting(meetings.state(), recreate.available() && !recreate.busy());
+            app.syncInvite(invites, meetings.state().enabled(), gameMinute, port.destination.has_value(), now);
+        }
+        bool delivered=false;
+        for(unsigned i=0;i<app.count();++i) {
+            auto& c=app.edit(i);
+            if(c.pendingReply.kind==sc::dialogue::Reply::None) continue;
+            if(app.readOnly || (app.meeting!=cp::Phase::Idle && app.activeId==c.id)) {
+                c.pendingReply={};
+                continue;
+            }
+            const bool yes=c.pendingReply.kind==sc::dialogue::Reply::Available;
+            if(const auto key=c.pendingReply.take(now)) {
+                if(yes) c.available=true;  // les choix "maintenant" / "a la maison" s'ouvrent
+                c.messages.push_back({false,sc::tr(sc::dialogue::variant(key,c.id,c.meet.character)),sc::unixNow()});
+                app.touch();
+                delivered=true;
+            }
+        }
+        if(delivered) sound("reply");
         app.tick(now);
         publish(app, now, app.open);
         g_host.script_wait(0);
     }
+    if(transfer.active()) transfer.update(nowMs(),false,invites);
+    if(traffic.busy() && port.worldReady()) traffic.shutdown();
+    if(traffic.busy()) logf(VISE_LOG_WARN,"[Trajet] nettoyage non confirme a la fermeture");
+    if (experimental && !meetings.shutdown(nowMs())) logf(VISE_LOG_WARN, "[Rencontres] fermeture incomplete");
+    recreate.close(app);
+    if (recreate.draining()) recreate.drain(port.worldReady());
+    if (recreate.draining() || recreate.faulted())
+        logf(VISE_LOG_WARN, "[Identite] nettoyage non confirme a la fermeture");
     if (ui.t.phone_app_remove) ui.t.phone_app_remove(ui.t.ctx, tile);
 }
 }  // namespace

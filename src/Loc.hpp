@@ -9,6 +9,7 @@
 #include "Text.hpp"
 #include <windows.h>
 #include <cstdio>
+#include <ctime>
 #include <map>
 #include <string>
 #include <string_view>
@@ -21,6 +22,39 @@ struct Entry {
 };
 // Catalogue de reference (francais). Toute chaine visible passe par une de ces cles.
 inline constexpr Entry kFrench[] = {
+    {"reconnect.upgrade", "C’est %s ? Maj + F2 pour mettre sa fiche à jour"},
+    {"reconnect.updated", "Fiche mise à jour"},
+    {"reconnect.prompt", "Ressemble à %s. Maj+F2 pour relier, F2 pour ajouter"},
+    {"reconnect.ok", "Contact retrouvé pour cette partie"},
+    {"reconnect.failed", "Correspondance incertaine, fiche inchangée"},
+    {"meet.start", "Proposer une rencontre"},
+    {"meet.wait", "Attends ici"},
+    {"meet.follow", "Suis-moi"},
+    {"meet.end", "Terminer la rencontre"},
+    {"home.now", "Inviter chez moi"},
+    {"home.at", "Chez moi à %s"},
+    {"home.ask", "Tu passes chez moi maintenant ?"},
+    {"home.ask.at", "Tu passes chez moi à %s ?"},
+    {"home.arrived", "Je suis devant chez toi !"},
+    {"home.required", "Rejoins ton domicile à pied."},
+    {"home.here", "Elle est devant chez toi."},
+    {"home.setup", "Chez toi, à pied, appuie sur Maj + F3 pour enregistrer le domicile."},
+    {"home.pending", "Une invitation est déjà en cours."},
+    {"home.inactive", "Contact indisponible. Reprends sa photo et confirme avec Maj + F2."},
+    {"home.timer", "Elle attend devant • %s"},
+    {"home.grace", "Préparation du rendez-vous • %s"},
+    {"home.expired", "Délai dépassé. Relance le rendez-vous."},
+    {"home.left", "Je dois y aller, à bientôt !"},
+    {"home.search", "Recherche du contact"},
+    {"home.saved", "Domicile enregistré"},
+    {"home.failed", "Enregistrement du domicile impossible"},
+    {"home.missing", "Aucun domicile valide"},
+    {"home.distance", "Domicile à %.0f m"},
+    {"home.unavailable", "Domicile indisponible"},
+    {"meet.failed", "Rencontre indisponible"},
+    {"meet.near", "Avec toi"},
+    {"meet.coming", "En chemin"},
+    {"meet.ended", "Rencontre terminée"},
     {"list.title", "Contacts"},
     {"list.empty.title", "Premier portrait"},
     {"list.empty.line1", "Cadre une passante de près,"},
@@ -30,7 +64,7 @@ inline constexpr Entry kFrench[] = {
     {"detail.date.unknown", "Date inconnue"},
     {"detail.messages", "Messages"},
     {"detail.delete", "Supprimer le contact"},
-    {"detail.confirm", "Confirmer la suppression (%u s)"},
+    {"detail.confirm", "Confirmer la suppression"},
     {"thread.me.line1", "Salut, c’était sympa de"},
     {"thread.me.line2", "te rencontrer !"},
     {"thread.her.line1", "Haha oui, moi aussi !"},
@@ -48,7 +82,75 @@ inline constexpr Entry kFrench[] = {
     {"toast.save.failed", "Contacts non sauvegardés, nouvel essai automatique"},
     {"toast.photo.ready", "Passante cadrée : F2 pour l'enregistrer"},
     {"message.me", "Salut, c'était sympa de te rencontrer !"},
+    {"message.her.1", "Ça m’a fait plaisir aussi !"},
+    {"message.her.2", "Moi aussi. À plus !"},
+    {"message.her.3", "Pareil ! T’as bien fait de m’écrire."},
+    {"invite.coming.1", "J’arrive !"},
+    {"invite.coming.2", "OK, je viens."},
+    {"invite.coming.3", "Bouge pas, j’arrive."},
+    {"invite.decline.1", "Pas maintenant, désolée. Une autre fois ?"},
+    {"invite.decline.2", "Je peux pas là. Une autre fois."},
+    {"invite.decline.3", "Là je suis prise. Retente un peu plus tard !"},
+    {"invite.later.1", "Ça marche, à %s !"},
+    {"invite.later.2", "OK pour %s."},
+    {"invite.later.3", "%s, noté. Sois à l’heure !"},
+    {"invite.gone.1", "Désolée, je vais pas pouvoir venir. On remet ça ?"},
+    {"invite.gone.2", "Finalement je peux pas, désolée."},
+    {"invite.gone.3", "Petit contretemps… On se rattrape ?"},
+    {"home.arrived.1", "Je suis devant chez toi !"},
+    {"home.arrived.2", "Je suis devant."},
+    {"home.arrived.3", "Toc toc. Je suis là."},
+    {"home.left.1", "Je dois y aller, à bientôt !"},
+    {"home.left.2", "Bon, j’y vais. À plus."},
+    {"home.left.3", "Tu te caches ? Je file, à la prochaine !"},
+    {"meet.after.1", "J’ai passé un bon moment avec toi. On remet ça ?"},
+    {"meet.after.2", "C’était sympa. À plus !"},
+    {"meet.after.3", "Bon, c’était plutôt pas mal… On se revoit quand ?"},
+    {"invite.status.typing", "Elle écrit…"},
     {"message.her", "Haha oui, moi aussi ! À bientôt."},
+    {"invite.me", "Ça te dit qu'on se voie maintenant ?"},
+    {"invite.me.at", "On se voit à %s ?"},
+    {"invite.maybe", "Avec plaisir ! Je regarde si je suis encore dans le coin."},
+    {"invite.coming", "J'arrive !"},
+    {"invite.later", "Ok, à %s !"},
+    {"invite.decline", "Pas maintenant, désolée. Une autre fois ?"},
+    {"invite.gone", "Désolée, finalement je ne peux pas. Une autre fois !"},
+    {"invite.cancel", "Laisse tomber, une autre fois !"},
+    {"invite.status.sent", "Invitation envoyée"},
+    {"invite.status.at", "Rendez-vous à %s"},
+    {"invite.status.checking", "Elle regarde si elle peut venir"},
+    {"invite.status.declined", "Pas disponible"},
+    {"invite.status.cancelled", "Invitation annulée"},
+    {"thread.invite", "Proposer de se voir maintenant"},
+    {"thread.invite.at", "Proposer un rendez-vous à %s"},
+    {"thread.cancel", "Annuler l'invitation"},
+    {"hint.invite", "← →   Choisir      Entrée   Envoyer      Retour"},
+    {"meet.busy", "Termine d'abord la rencontre avec %s"},
+    {"meet.disabled", "Rencontres désactivées"},
+    {"meet.readonly", "Contacts en lecture seule"},
+    {"meet.noclock", "Heure du jeu indisponible"},
+    {"contact.me", "Coucou, t’es dispo ?"},
+    {"contact.yes.1", "Oui, je suis dispo ! Tu proposes quoi ?"},
+    {"contact.yes.2", "Dispo, oui. On se voit ?"},
+    {"contact.yes.3", "Pour toi, toujours. Tu proposes quoi ?"},
+    {"contact.no.1", "Pas dispo là, désolée. Une autre fois !"},
+    {"contact.no.2", "Je peux pas là. Plus tard ?"},
+    {"contact.no.3", "Occupée pour l’instant. Retente plus tard !"},
+    {"thread.contact", "Contacter"},
+    {"thread.empty", "Aucun message pour l’instant"},
+    {"meet.title", "Proposer un rendez-vous"},
+    {"meet.now", "Maintenant"},
+    {"meet.home", "À la maison"},
+    {"meet.home.missing", "Domicile non défini"},
+    {"detail.met", "Rencontrée le %s à %s"},
+    {"invite.status.available", "Disponible"},
+    {"hint.thread", "↑ ↓   Défiler      Entrée   Valider      Retour"},
+    {"detail.height", "Taille"},
+    {"detail.height.value", "%u,%02u m"},
+    {"detail.character", "Caractère"},
+    {"character.timid", "Timide"},
+    {"character.fiery", "Fougueuse"},
+    {"character.confident", "Sûre d’elle"},
 };
 inline constexpr size_t kMaxValue = 256;
 
@@ -228,5 +330,19 @@ inline std::wstring wtr(std::string_view key) { return loc::ui().wtr(key); }
 template <class... A>
 std::string trf(std::string_view key, A... args) {
     return loc::ui().trf(key, args...);
+}
+// Heure du jeu (minutes depuis minuit) au format horaire de la langue ("18:00", "6:00 PM").
+inline std::string gameClock(int minute) {
+    if (minute < 0 || minute >= 24 * 60) return {};
+    std::tm t{};
+    t.tm_hour = minute / 60;
+    t.tm_min = minute % 60;
+    t.tm_mday = 1;
+    t.tm_year = 100;
+    char out[32] = {};
+    if (!std::strftime(out, sizeof out, tr("detail.time.strftime").c_str(), &t)) {
+        std::snprintf(out, sizeof out, "%02d:%02d", t.tm_hour, t.tm_min);
+    }
+    return out;
 }
 }  // namespace sc

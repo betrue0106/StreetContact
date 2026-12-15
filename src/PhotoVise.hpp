@@ -87,4 +87,17 @@ struct PhotoWatch {
         return fresh;
     }
 };
+// La reference ne designe plus cette passante, avec certitude : entite absente, ou entite presente mais
+// qui n'est pas un pieton du meme modele. Toute lecture impossible = pas de certitude = false.
+inline bool definitelyGone(const Inv& inv, const Ref& r, std::uint32_t model) {
+    const vise::NativeHandle e = handleOf(r);
+    const int exists = askBool(inv, nid::Exists, e);
+    if (exists == 0) return true;
+    if (exists != 1) return false;
+    const int ped = askBool(inv, nid::IsPed, e);
+    if (ped == 0) return true;
+    if (ped != 1) return false;
+    const auto m = inv.try_call<std::uint32_t>(nid::Model, e);
+    return m && *m != model;
+}
 }  // namespace sc

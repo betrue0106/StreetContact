@@ -25,3 +25,7 @@ data/StreetContacts/*.jpg
 Thumbs.db
 desktop.ini
 .DS_Store
+# Notes de travail internes (Claude/Codex), extraits de journaux : ne pas publier
+coordination/
+home.txt
+*.log

@@ -145,5 +145,72 @@ int main() {
         CHECK(r.sel == 1);  // la navigation reste possible
         CHECK(r.revision() == rev);
     }
+    // --- conversation (15/12) : Contacter -> elle repond dispo -> maintenant ou a la maison, annulation ---
+    {
+        App ia;
+        ia.add({1, 1}, 1, "sc-a");  // rencontree a l'instant (reference de session)
+        sc::Contact old;
+        old.id = "sc-old";
+        CHECK(ia.restore(old));  // fiche relue du disque, sans rattachement
+        sc::invite::Inviter inv;
+        ia.toggle();
+        ia.press(Key::Enter, 0);
+        ia.press(Key::Enter, 0);  // Messages
+        CHECK(ia.screen == Screen::Thread && ia.threadAction() == App::ThreadAction::Contact);
+        ia.syncInvite(inv, true, std::nullopt);
+        CHECK(ia.threadAction() == App::ThreadAction::Contact);  // pas encore dispo : on la contacte d'abord
+        ia.press(Key::Enter, 10);
+        CHECK(ia.threadAction() == App::ThreadAction::None);  // envoi en cours : pas de double message
+        unsigned idx = 99;
+        CHECK(ia.takeSend(idx) && idx == 0 && ia.at(0).sent);
+        ia.edit(0).pendingReply.contact("sc-a", 10, true);
+        CHECK(ia.threadAction() == App::ThreadAction::None);  // elle repond
+        CHECK(ia.edit(0).pendingReply.take(100000) != nullptr);
+        ia.edit(0).available = true;
+        CHECK(ia.threadAction() == App::ThreadAction::Invite && ia.pick == 0);
+        ia.press(Key::Right, 11);
+        CHECK(ia.pick == 1);
+        ia.press(Key::Enter, 12);  // a la maison sans domicile : explication, rien n'est envoye
+        CHECK(!ia.inviteAsk && ia.homeNotice && std::string(ia.homeNotice) == "home.setup");
+        ia.homeNotice = nullptr;
+        ia.syncInvite(inv, true, std::nullopt, true);
+        ia.press(Key::Enter, 13);
+        CHECK(ia.inviteAsk && ia.inviteAsk->home && !ia.inviteAsk->inMinutes && !ia.inviteAsk->cancel);
+        ia.inviteAsk.reset();
+        ia.press(Key::Left, 14);
+        ia.press(Key::Enter, 14);
+        CHECK(ia.inviteAsk && !ia.inviteAsk->home && !ia.inviteAsk->inMinutes);
+        CHECK(inv.invite("sc-a", 14, true, false, false, 0, 600) == sc::invite::Answer::Accepted);
+        ia.invitationAccepted("sc-a", 14);
+        CHECK(!ia.at(0).available);  // sa reponse sert une seule fois
+        ia.inviteAsk.reset();
+        ia.syncInvite(inv, true, std::nullopt, true);
+        CHECK(ia.threadAction() == App::ThreadAction::Cancel && ia.inviteStatus(0) == sc::invite::Status::Sent);
+        ia.press(Key::Right, 15);  // pas de choix pendant une invitation
+        ia.press(Key::Enter, 15);
+        CHECK(ia.inviteAsk && ia.inviteAsk->cancel && ia.inviteAsk->id == "sc-a");
+        // fiche relue du disque, jamais rattachee : on peut lui ecrire, pas lui proposer de venir
+        ia.press(Key::Back, 16);
+        ia.press(Key::Right, 16);
+        ia.press(Key::Enter, 16);
+        CHECK(ia.sel == 1 && ia.threadAction() == App::ThreadAction::Contact);
+        ia.edit(1).available = true;
+        CHECK(ia.threadAction() == App::ThreadAction::None);
+        // lecture seule : aucune action
+        ia.readOnly = true;
+        CHECK(ia.threadAction() == App::ThreadAction::None && ia.threadRows() == App::kThreadRows);
+    }
+    // Passante partie trop loin : archivee seulement si sa tenue est connue, jamais en lecture seule.
+    {
+        App z;
+        CHECK(z.add({4, 5}, 9) == 0 && z.add({4, 6}, 9) == 1);
+        CHECK(!z.archive(0) && App::sessionContact(z.at(0)));  // tenue inconnue : rien ne change
+        z.edit(0).meet.outfitKey = *OutfitKey::parse("0102030405060708090a0b0c");
+        z.readOnly = true;
+        CHECK(!z.archive(0));
+        z.readOnly = false;
+        CHECK(z.archive(0) && z.at(0).persisted && z.at(0).ref == Ref{} && !App::sessionContact(z.at(0)));
+        CHECK(!z.archive(0) && !z.archive(7) && App::sessionContact(z.at(1)));  // deja archivee ; autre fiche intacte
+    }
     std::cout << "app OK\n";
 }

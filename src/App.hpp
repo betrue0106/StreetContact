@@ -4,6 +4,9 @@
 #include <string>
 #include <vector>
 #include "Model.hpp"
+#include "Companion.hpp"
+#include "Invite.hpp"
+#include <optional>
 #include <cstdint>
 #include "probe/TargetProbe.hpp"
 namespace sc {
@@ -13,6 +16,7 @@ struct Contact {
     std::string id;          // identifiant permanent (fichier JSON)
     long long metAt = 0;     // secondes Unix
     bool persisted = false;  // charge depuis le disque : pas de reference Entity
+    bool recreated = false;  // session only, owned by recreation service
     Ref ref{};               // reference de session uniquement, jamais ecrite
     Word model = 0;
     unsigned look = 0;  // index du prenom / de l'avatar (0..11)
@@ -22,6 +26,8 @@ struct Contact {
     // identite conservee independamment du rendu (avatar pre-rendu = look)
     std::string name, phone, portrait;
     Meet meet;
+    dialogue::Pending pendingReply{}; // session only, follows the contact when rows move
+    bool available = false;           // session : elle a repondu qu'elle etait dispo (choix du rendez-vous)
 };
 
 enum class Screen { List, Detail, Thread };
@@ -39,6 +45,113 @@ public:
     Screen screen = Screen::List;
     unsigned sel = 0, scroll = 0, button = 0;
     bool confirmDelete = false;
+    enum class Actions { Basic, Invite, Walking, Waiting, Ending };
+    std::string activeId;
+    bool meetingEnabled=false;
+    static bool sessionContact(const Contact& c) {
+        return !c.persisted && (c.ref.a || c.ref.b);
+    }
+    // Passante de la session que le jeu a retiree du monde (trop loin) : la fiche redevient archivee,
+    // comme apres un rechargement, pour qu'elle puisse etre recreee. Seulement si sa tenue est connue.
+    bool archive(unsigned i) {
+        if (i >= n_ || readOnly || !sessionContact(c_[i]) || !c_[i].meet.outfitKey.valid()) return false;
+        c_[i].ref = {};
+        c_[i].persisted = true;
+        c_[i].recreated = false;
+        return true;
+    }
+    bool recreationAvailable = false;
+    bool canRestore(const Contact& c) const {
+        return recreationAvailable && !readOnly && c.persisted && c.ref == Ref{} && c.model &&
+               validId(c.id) && c.meet.outfitKey.valid();
+    }
+    companion::Phase meeting = companion::Phase::Idle;
+    std::optional<companion::Intent> pending;
+    Actions actions() const {
+        if (sel >= n_) return Actions::Basic;
+        const auto& c = c_[sel];
+        if (meeting == companion::Phase::Idle)
+            return canRestore(c) || (meetingEnabled && !readOnly && sessionContact(c))
+                ? Actions::Invite : Actions::Basic;
+        if (activeId != c.id) return Actions::Basic;
+        if (meeting == companion::Phase::Releasing) return Actions::Ending;
+        return meeting == companion::Phase::Wait ? Actions::Waiting : Actions::Walking;
+    }
+    void syncMeeting(const companion::Controller& ctrl, bool canRecreate = false) {
+        const auto old = actions();
+        recreationAvailable = ctrl.enabled() && canRecreate;
+        meetingEnabled = ctrl.enabled();
+        activeId = ctrl.activeContact();
+        meeting = ctrl.phase();
+        if (actions() != old) {
+            button = 0;
+            confirmDelete = false;
+        }
+    }
+    // --- invitations (lot 3) : l'application ne fait que demander ; le plugin decide et ecrit les messages ---
+    struct InviteAsk {
+        bool cancel = false;
+        std::string id;
+        bool home = false;
+        int inMinutes = 0;  // 0 : maintenant ; sinon rendez-vous dans N minutes du jeu
+    };
+    bool hasHome = false;
+    std::array<int,kMax> homeSeconds{};
+    const char* homeNotice=nullptr;
+    // Rendez-vous propose dans la conversation : 0 = maintenant (elle vient ou je suis), 1 = a la maison.
+    unsigned pick = 0;
+    std::optional<InviteAsk> inviteAsk;
+    void invitationAccepted(const std::string& id, AppMs now) {
+        for (unsigned i=0;i<n_;++i) if(c_[i].id==id) {
+            c_[i].available=false;  // sa disponibilite sert une seule fois
+            if (!c_[i].sent) {
+                c_[i].sent=true;
+                c_[i].sentAt=now;
+                ++rev_;
+            }
+            return;
+        }
+    }
+    bool invitesOn = false;            // reglage rencontres actif et controleur disponible
+    std::optional<int> gameMinute;     // heure du jeu (minutes depuis minuit), absente si illisible
+    enum class ThreadAction { None, Contact, Invite, Cancel };
+    invite::Status inviteStatus(unsigned i) const { return i < n_ ? status_[i] : invite::Status::None; }
+    int appointment(unsigned i) const { return i < n_ ? appt_[i] : -1; }
+    void syncInvite(const invite::Inviter& inv, bool on, std::optional<int> minute, bool homeSet = false, AppMs now=0) {
+        hasHome = homeSet;
+        invitesOn = on;
+        gameMinute = invite::validMinute(minute) ? minute : std::nullopt;
+        for (unsigned i = 0; i < n_; ++i) {
+            status_[i] = inv.status(c_[i].id);
+            appt_[i] = inv.appointment(c_[i].id);
+            homeSeconds[i]=inv.secondsLeft(c_[i].id,now);
+        }
+    }
+    // Elle peut venir maintenant : rencontres actives, aucune en cours, contact present ou recreable.
+    bool canMeet(const Contact& c) const {
+        return invitesOn && !readOnly && meeting == companion::Phase::Idle && (c.ref.a || c.ref.b || canRestore(c));
+    }
+    // Conversation : "Contacter" -> sa reponse ("dispo" ou non) -> rendez-vous maintenant ou a la maison.
+    ThreadAction threadAction() const {
+        if (sel >= n_ || readOnly) return ThreadAction::None;
+        const auto& c = c_[sel];
+        if (invite::active(status_[sel])) return ThreadAction::Cancel;
+        if (activeId==c.id && meeting!=companion::Phase::Idle) return ThreadAction::None;
+        if ((pendingSend_ && pendingId_==c.id) || c.pendingReply.awaiting()) return ThreadAction::None;  // elle repond
+        if (c.available) return canMeet(c) ? ThreadAction::Invite : ThreadAction::None;
+        return ThreadAction::Contact;
+    }
+    static constexpr std::size_t kThreadRows = 4;
+    // une ligne de bulles en moins quand un bouton d'action occupe le bas de l'ecran
+    std::size_t threadRows() const { return threadAction() == ThreadAction::None ? kThreadRows : kThreadRows - 1; }
+    std::size_t threadOffset = 0;
+    std::size_t visibleMessages(AppMs now) const {
+        if (sel >= n_) return 0;
+        const auto& c = c_[sel];
+        const auto n = c.messages.size();
+        // Only the most recent incoming reply of a live exchange is delayed.
+        return n && !c.messages.back().mine && c.sent && c.sentAt && !replied(sel, now) ? n - 1 : n;
+    }
 
     unsigned count() const { return n_; }
     const Contact& at(unsigned i) const { return c_[i]; }
@@ -70,6 +183,7 @@ public:
         }
         c_[n_] = c;
         c_[n_].persisted = true;
+        c_[n_].recreated = false;
         c_[n_].ref = Ref{};
         if (lookTaken) c_[n_].look = freeLook();
         ++n_;
@@ -81,7 +195,14 @@ public:
     bool takeSend(unsigned& index) {
         if (!pendingSend_) return false;
         pendingSend_ = false;
-        index = sel;
+        if (!pendingId_.empty()) {
+            for (unsigned i = 0; i < n_; ++i) {
+                if (c_[i].id == pendingId_) { index = i; return true; }
+            }
+            return false;
+        }
+        if (pendingRow_ >= n_ || !(c_[pendingRow_].ref == pendingRef_)) return false;
+        index = pendingRow_;
         return true;
     }
     Contact& edit(unsigned i) { return c_[i]; }
@@ -126,7 +247,8 @@ public:
             }
             fixScroll();
             return true;
-        case Screen::Detail:
+        case Screen::Detail: {
+            threadOffset = 0;
             if (k == Key::Back) {
                 screen = Screen::List;
                 return true;
@@ -139,17 +261,30 @@ public:
                 fixScroll();
                 return true;
             }
-            if (readOnly) {
-                if (k == Key::Enter && c_[sel].sent) screen = Screen::Thread;
+            const auto layout = actions();
+            const bool active = layout == Actions::Walking || layout == Actions::Waiting;
+            // Fiche : Messages + Supprimer ; pendant une rencontre : Messages, Attends/Suis-moi, Terminer.
+            const unsigned last = layout == Actions::Basic || layout == Actions::Invite ? 1u : layout == Actions::Ending ? 0u : 2u;
+            if (readOnly && !active) {
+                if (k == Key::Enter && c_[sel].sent) { pick=0; screen = Screen::Thread; }
                 return true;
             }
             if (k == Key::Up || k == Key::Down) {
-                button = k == Key::Up ? 0 : 1;
+                if (k == Key::Up && button) --button;
+                if (k == Key::Down && button < last) ++button;
                 confirmDelete = false;
             }
             if (k == Key::Enter) {
-                if (button == 0)
+                if (button == 0) {
+                    pick=0;
+                    confirmDelete=false;
                     screen = Screen::Thread;
+                } else if (active) {
+                    using Kind = companion::IntentKind;
+                    const auto kind = button == 2 ? Kind::End : layout == Actions::Waiting ? Kind::Follow : Kind::Wait;
+                    pending = companion::Intent{kind, c_[sel].id};
+                    button = 0;
+                } else if (layout == Actions::Ending || readOnly) return true;
                 else if (!confirmDelete) {
                     confirmDelete = true;
                     confirmAt_ = now;
@@ -161,18 +296,46 @@ public:
                 }
             }
             return true;
-        case Screen::Thread:
+        }
+        case Screen::Thread: {
+            const auto count = visibleMessages(now);
+            const auto rows = threadRows();
+            if (k == Key::Up && count > rows && threadOffset < count - rows) ++threadOffset;
+            if (k == Key::Down && threadOffset) --threadOffset;
             if (k == Key::Back) {
                 screen = Screen::Detail;
                 return true;
             }
-            if (k == Key::Enter && !readOnly && !c_[sel].sent) {
+            const auto action = threadAction();
+            if ((k == Key::Left || k == Key::Right) && action == ThreadAction::Invite) {
+                pick = k == Key::Right ? 1u : 0u;
+                return true;
+            }
+            if (k == Key::Enter && action == ThreadAction::Cancel) {
+                inviteAsk = InviteAsk{true, c_[sel].id};
+                return true;
+            }
+            if (k == Key::Enter && action == ThreadAction::Invite) {
+                if (pick == 1 && !hasHome) {
+                    homeNotice = "home.setup";
+                    return true;
+                }
+                inviteAsk = InviteAsk{false, c_[sel].id, pick == 1, 0};
+                threadOffset = 0;
+                return true;
+            }
+            if (k == Key::Enter && action == ThreadAction::Contact) {
                 c_[sel].sent = true;
                 c_[sel].sentAt = now;
                 ++rev_;
+                threadOffset = 0;
+                pendingId_ = c_[sel].id;
+                pendingRow_ = sel;
+                pendingRef_ = c_[sel].ref;
                 pendingSend_ = true;
             }
             return true;
+        }
         }
         return true;
     }
@@ -185,7 +348,16 @@ private:
     std::array<Contact, kMax> c_{};
     unsigned n_ = 0, rev_ = 0;
     bool pendingSend_ = false;
+    std::string pendingId_;
+    unsigned pendingRow_ = 0;
+    Ref pendingRef_{};
     AppMs confirmAt_ = 0;
+    std::array<invite::Status, kMax> status_{};
+    std::array<int, kMax> appt_ = [] {
+        std::array<int, kMax> a{};
+        a.fill(-1);
+        return a;
+    }();
 
     unsigned freeLook() const {
         for (unsigned l = 0; l < kMax; ++l) {

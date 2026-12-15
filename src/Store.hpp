@@ -104,6 +104,24 @@ inline std::string toJson(const Data& d) {
             o += ", \"pos\": null";
         o += ", \"gameDate\": ";
         putString(o, c.meet.gameDate);
+        if (c.meet.outfitKey.valid()) {
+            o += ", \"outfitKey_1_0_2_1\": ";
+            putString(o, c.meet.outfitKey.hex());
+        }
+        const auto look = c.meet.appearance;
+        if (!look.empty()) {
+            char encoded[20];
+            std::snprintf(encoded, sizeof encoded, "0x%08X%08X", unsigned(look.outfit), unsigned(look.visual));
+            o += ", \"appearance_1_0_2_1\": ";
+            putString(o, encoded);
+        }
+        if (c.meet.heightCm > 0) o += ", \"height_cm\": " + std::to_string(c.meet.heightCm);
+        if (c.meet.character) {
+            char encoded[20];  // meme forme que les autres cles hexadecimales (0x + 16 chiffres)
+            std::snprintf(encoded, sizeof encoded, "0x%016llX", static_cast<unsigned long long>(c.meet.character));
+            o += ", \"character\": ";
+            putString(o, encoded);
+        }
         o += ", \"messages\": [";
         for (size_t j = 0; j < c.messages.size(); ++j) {
             const Message& m = c.messages[j];
@@ -409,7 +427,7 @@ private:
                from && text;
     }
     bool contact(Contact& c) {
-        bool id = false, model = false;
+        bool id = false, model = false, appearance = false;
         return object([&](const std::string& k) {
                    if (k == "id") {
                        id = true;
@@ -430,8 +448,38 @@ private:
                        return true;
                    }
                    if (k == "portrait") return str(c.portrait);
+                   if (k == "height_cm") {
+                       long long v;
+                       if (!integer(v)) return false;
+                       c.meet.heightCm = v >= 100 && v <= 250 ? int(v) : 0;  // hors bornes : ignoree
+                       return true;
+                   }
+                   if (k == "character") {
+                       std::string encoded;
+                       std::uint64_t bits = 0;
+                       if (!str(encoded) || !hex64(encoded, bits) || bits > 0xFFFFFFFFull) return false;
+                       c.meet.character = std::uint32_t(bits);
+                       return true;
+                   }
                    if (k == "place") return str(c.meet.place);
                    if (k == "gameDate") return str(c.meet.gameDate);
+                   if (k == "outfitKey_1_0_2_1") {
+                       std::string encoded;
+                       if (c.meet.outfitKey.valid() || !str(encoded)) return false;
+                       const auto key = OutfitKey::parse(encoded);
+                       if (!key) return false;
+                       c.meet.outfitKey = *key;
+                       return true;
+                   }
+                   if (k == "appearance_1_0_2_1") {
+                       if (appearance) return false;
+                       appearance = true;
+                       std::string encoded;
+                       std::uint64_t bits = 0;
+                       if (!str(encoded) || !hex64(encoded, bits)) return false;
+                       c.meet.appearance = {std::uint32_t(bits >> 32), std::uint32_t(bits)};
+                       return true;
+                   }
                    if (k == "pos") {
                        ws();
                        if (s_.compare(i_, 4, "null") == 0) {

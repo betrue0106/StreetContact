@@ -11,6 +11,13 @@ struct Settings {
     std::string lang = "auto";  // auto (langue de Windows), fr, en, es...
     int volume = 100;           // 0 a 100
     bool mute = false;
+    bool encounters = false;
+    bool outfitCapture = false;
+    bool respawn = false;
+    bool catchUp = false;
+    bool nativeGroup = false;
+    bool buddy = false;
+    bool vehicles = false;
     bool operator==(const Settings&) const = default;
 };
 
@@ -21,7 +28,20 @@ inline constexpr const char* kSettingsTemplate =
     "; volume des sons, de 0 a 100\n"
     "volume = 100\n"
     "; muet : 1 = aucun son, 0 = sons actifs\n"
-    "muet = 0\n";
+    "muet = 0\n"
+    "; rencontres experimentales a pied, 1 pour activer\n"
+    "rencontres = 0\n"
+    "; lecture experimentale de la cle de tenue (1.0.2.1)\n"
+    "capture_tenue = 0\n"
+    "; recreation experimentale 1.0.2.1, exige rencontres et capture_tenue\n"
+    "recreation = 0\n"
+    "; rattrapage hors champ des contacts recrees uniquement\n"
+    "rattrapage = 0\n"
+    "; passager experimental en voiture, exige rencontres\n"
+    "groupe_natif = 0\n"
+    "; lien compagnon du jeu (comme Lucia), exige groupe_natif\n"
+    "buddy_natif = 0\n"
+    "vehicules = 0\n";
 
 inline std::string settingsTrim(const std::string& s) {
     const size_t a = s.find_first_not_of(" \t\r"), b = s.find_last_not_of(" \t\r");
@@ -40,7 +60,14 @@ inline Settings parseSettings(std::string text) {
         const size_t eq = line.find('=');
         if (eq == std::string::npos) continue;
         const std::string k = settingsTrim(line.substr(0, eq)), v = settingsTrim(line.substr(eq + 1));
-        if (k == "langue" || k == "language") {
+        if (k == "groupe_natif") s.nativeGroup = v == "1";
+        if (k == "buddy_natif") s.buddy = v == "1";
+        if (k == "vehicules") s.vehicles = v == "1";
+        if (k == "rattrapage") s.catchUp = v == "1";
+        if (k == "recreation") s.respawn = v == "1";
+        if (k == "capture_tenue") s.outfitCapture = v == "1";
+        else if (k == "rencontres") s.encounters = v == "1";
+        else if (k == "langue" || k == "language") {
             if (!v.empty() && v.size() <= 8) s.lang = v;
         } else if (k == "volume") {
             char* stop = nullptr;

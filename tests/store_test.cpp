@@ -1,5 +1,7 @@
 // Tests hors jeu de la sauvegarde 4.1 (les 8 cas demandes par Astra + controles du format).
 #include "../src/Persist.hpp"
+#include "../src/Home.hpp"
+#include "../src/Reconnect.hpp"
 #include <iostream>
 #define CHECK(x)                                                                                                       \
     do {                                                                                                               \
@@ -40,6 +42,109 @@ int main() {
             std::to_wstring(std::chrono::steady_clock::now().time_since_epoch().count());
     CreateDirectoryW(g_dir.c_str(), nullptr);
 
+    {
+        const auto path=g_dir+L"\\home.txt";
+        const home::Point first{1.2345678f,-123.456f,44},second{3,4,0};
+        CHECK(!home::load(path) && home::save(path,first) && home::load(path)==first);
+        CHECK(!home::save(path,{NAN,0,1}) && !home::save(path,{0,0,0}) && home::load(path)==first);
+        CHECK(home::save(path,second) && home::load(path)==second && second.distance({0,0,0})==5);
+        for(auto text:{"SC_HOME_1 1 2 3","SC_HOME_2 1 2 3\n","SC_HOME_1 1 2 3 x\n","SC_HOME_1 1 2 20000\n"})
+            CHECK(writeRaw(path,text) && !home::load(path));
+        DeleteFileW(path.c_str());
+    }
+    {
+        App a=appWithTwo();
+        auto& first=a.edit(0);
+        first.meet.appearance={77,0};
+        first.messages.push_back({true,"Salut",42});
+        const auto model=first.model;
+        const auto name=first.name;
+        const auto key=*OutfitKey::parse("0102030405060708090a0b0c");
+        App restored;
+        CHECK(fromData(restored,toData(a))==2);
+        CHECK(!upgradeIndex(restored,{9,2},model,{77,0},{}));
+        CHECK(!confirmUpgrade(restored,"sc-b",{9,2},model,{77,0},key));
+        CHECK(!confirmUpgrade(restored,"sc-a",{9,2},model,{78,0},key));
+        restored.edit(1).model=model;
+        restored.edit(1).meet.appearance={77,0};
+        CHECK(!upgradeIndex(restored,{9,2},model,{77,0},key));
+        restored.edit(1).meet.appearance={};
+        CHECK(confirmUpgrade(restored,"sc-a",{9,2},model,{77,0},key));
+        CHECK(!confirmUpgrade(restored,"sc-a",{9,2},model,{77,0},key));
+        App saved;
+        CHECK(fromData(saved,toData(restored))==2);
+        CHECK(saved.at(0).meet.outfitKey==key && saved.at(0).name==name &&
+              saved.at(0).messages.back().text=="Salut" && saved.at(0).ref==Ref{});
+    }
+    // Taille et caractere lus dans le jeu : enregistres, relus a l'identique ; hors bornes ignores.
+    {
+        App a=appWithTwo();
+        a.edit(0).meet.heightCm=162;
+        a.edit(0).meet.character=0x6AA2F27Eu;
+        const auto json=store::toJson(toData(a));
+        CHECK(json.find("\"height_cm\": 162")!=std::string::npos && json.find("0x000000006AA2F27E")!=std::string::npos);
+        CHECK(json.find("height_cm")==json.rfind("height_cm"));  // seconde fiche : rien d'ecrit
+        store::Data d;
+        CHECK(store::Parser(json).parse(d) && d.contacts[0].meet.heightCm==162 && d.contacts[0].meet.character==0x6AA2F27Eu);
+        CHECK(!d.contacts[1].meet.heightCm && !d.contacts[1].meet.character);
+        App back;
+        CHECK(fromData(back,d)==2 && back.at(0).meet.heightCm==162 && store::toJson(toData(back))==json);
+        std::string odd=json;
+        odd.replace(odd.find("162"),3,"999");
+        store::Data o;
+        CHECK(store::Parser(odd).parse(o) && o.contacts[0].meet.heightCm==0);
+    }
+    // Reload two contacts sharing a model. Only immutable hints survive.
+    {
+        const auto p = fresh(L"appearance");
+        store::Store disk(p);
+        App original = appWithTwo();
+        original.edit(1).model = original.at(0).model;
+        const Appearance outfit{0xF1234567u, 0x80000001u};
+        original.edit(0).meet.appearance = outfit;
+        original.edit(1).meet.appearance = {0, 0x1234};
+        original.edit(0).portrait = "sc-a.jpg";
+        recordSend(original, 0, 100);
+        CHECK(disk.save(toData(original)));
+        std::string raw;
+        CHECK(store::readFile(p, raw));
+        CHECK(raw.find("0xF123456780000001") != std::string::npos);
+        CHECK(raw.find("\"ref\"") == std::string::npos);
+        store::Data parsed;
+        App reloaded;
+        CHECK(disk.load(parsed) == store::LoadResult::Ok && fromData(reloaded, parsed) == 2);
+        CHECK(reloaded.at(0).meet.appearance == outfit);
+        CHECK(reloaded.at(0).ref == Ref{} && reloaded.at(0).persisted);
+        CHECK(reloaded.at(0).messages.size() == 2 && reloaded.at(0).portrait == "sc-a.jpg");
+        CHECK(!outfit.matches(reloaded.at(1).meet.appearance));
+        CHECK(reloaded.at(1).meet.appearance.matches({5, 0x1234}));
+        CHECK(!Appearance{}.matches({5, 0x1234}));
+        CHECK(!outfit.matches({outfit.outfit, 0}));
+        CHECK(store::toJson(toData(reloaded)) == raw);
+        const Ref current{901, 88};
+        const Word model = reloaded.at(0).model;
+        CHECK(reconnectIndex(reloaded, current, model, outfit) == 0u);
+        CHECK(!reconnectIndex(reloaded, current, model, {0, outfit.visual}));
+        CHECK(!reconnectIndex(reloaded, current, model + 1, outfit));
+        CHECK(!reconnect(reloaded, "sc-b", current, model, outfit));
+        CHECK(!reconnect(reloaded, "sc-a", current, model, {1, outfit.visual}));
+        auto ambiguous = reloaded;
+        ambiguous.edit(1).meet.appearance = outfit;
+        CHECK(!reconnectIndex(ambiguous, current, model, outfit));
+        reloaded.readOnly = true;
+        CHECK(!reconnect(reloaded, "sc-a", current, model, outfit));
+        reloaded.readOnly = false;
+        const auto revision = reloaded.revision();
+        CHECK(reconnect(reloaded, "sc-a", current, model, outfit));
+        CHECK(!reloaded.at(0).persisted && reloaded.at(0).ref == current);
+        CHECK(!reconnect(reloaded, "sc-a", current, model, outfit));
+        CHECK(reloaded.revision() == revision && store::toJson(toData(reloaded)) == raw);
+        App next;
+        CHECK(fromData(next, toData(reloaded)) == 2 && next.at(0).ref == Ref{} && next.at(0).persisted);
+        CHECK(store::toJson(toData(appWithTwo())).find("appearance_") == std::string::npos);
+        raw[raw.find("0xF123456780000001") + 2] = 'Z';
+        CHECK(!store::Parser(raw).parse(parsed));
+    }
     // 1) premier contact : fichier absent -> Empty, puis creation
     {
         const auto p = fresh(L"t1");

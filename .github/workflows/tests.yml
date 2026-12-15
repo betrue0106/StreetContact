@@ -1,0 +1,18 @@
+# Compile et lance les tests hors jeu sur Windows a chaque envoi.
+# Le SDK VISE n'est pas dans le depot : la CI compile les tests qui n'en ont pas besoin
+# (SC_TESTS_ONLY=ON). Le plugin .asi et pad_test se compilent en local (scripts\build.bat).
+name: tests
+on:
+  push:
+  pull_request:
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configurer
+        run: cmake -S . -B build -A x64 -DSC_TESTS_ONLY=ON
+      - name: Compiler
+        run: cmake --build build --config Release
+      - name: Tester
+        run: ctest --test-dir build -C Release --output-on-failure

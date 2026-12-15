@@ -2,13 +2,14 @@
 #include "Store.hpp"
 #include <mmsystem.h>
 namespace sc {
+inline constexpr size_t kMaxPhotoBytes=8u<<20;   // 8 Mo : au-dela, ce n'est pas une photo du jeu
 inline uint64_t stamp(FILETIME ft){return (uint64_t(ft.dwHighDateTime)<<32)|ft.dwLowDateTime;}
 inline uint64_t wall(){FILETIME ft;GetSystemTimeAsFileTime(&ft);return stamp(ft);}
 // Lecture en partage complet : le jeu peut ecrire, renommer ou supprimer le fichier pendant qu'on le lit.
 inline bool readShared(const std::wstring& file,std::string& out){
  HANDLE h=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
  if(h==INVALID_HANDLE_VALUE)return false;
- LARGE_INTEGER size{};bool ok=GetFileSizeEx(h,&size)&&size.QuadPart>0&&size.QuadPart<=(8ll<<20);
+ LARGE_INTEGER size{};bool ok=GetFileSizeEx(h,&size)&&size.QuadPart>0&&uint64_t(size.QuadPart)<=kMaxPhotoBytes;
  if(ok){out.resize(size_t(size.QuadPart));DWORD n=0;ok=ReadFile(h,out.data(),DWORD(out.size()),&n,nullptr)&&n==out.size();}
  CloseHandle(h);return ok;
 }
@@ -31,12 +32,29 @@ inline std::wstring gallery(){
  }while(FindNextFileW(ps,&p));
  FindClose(ps);return best;
 }
+// Lit exactement count octets a partir de offset (partage complet) ; total recoit la taille du fichier.
+inline bool readSharedAt(const std::wstring& file,uint64_t offset,size_t count,std::string& out,uint64_t* total=nullptr){
+ if(count>kMaxPhotoBytes)return false;
+ HANDLE h=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+ if(h==INVALID_HANDLE_VALUE)return false;
+ LARGE_INTEGER size{};bool ok=GetFileSizeEx(h,&size)&&size.QuadPart>0&&uint64_t(size.QuadPart)>=offset+count;
+ if(ok&&total)*total=uint64_t(size.QuadPart);
+ LARGE_INTEGER pos{};pos.QuadPart=LONGLONG(offset);
+ if(ok)ok=SetFilePointerEx(h,pos,nullptr,FILE_BEGIN)!=0;
+ if(ok){out.resize(count);DWORD n=0;ok=ReadFile(h,out.data(),DWORD(count),&n,nullptr)&&n==count;}
+ CloseHandle(h);return ok;
+}
+// Photo de la galerie du jeu : conteneur "ASAV" ; a l'octet 384 "JPEG", a 392 la taille, a 396 le JPEG.
+// On lit l'en-tete (404 o) puis seulement les octets du JPEG, jamais le fichier entier.
+inline constexpr size_t kAsavHeader=404,kAsavJpegAt=396;
 inline bool jpeg(const std::wstring& file,std::string& bytes){
+ std::string head;uint64_t total=0;
+ if(!readSharedAt(file,0,kAsavHeader,head,&total)||head.compare(0,4,"ASAV")||head.compare(384,4,"JPEG"))return false;
+ unsigned len=0;memcpy(&len,head.data()+392,4);
+ if(len<8||len>kMaxPhotoBytes||kAsavJpegAt+uint64_t(len)>total)return false;
  std::string b;
- if(!readShared(file,b)||b.size()<404||b.compare(0,4,"ASAV")||b.compare(384,4,"JPEG"))return false;
- unsigned len=0;memcpy(&len,b.data()+392,4);
- if(len<8||len>b.size()-396||b.compare(396,3,"\xff\xd8\xff")||b.compare(394+len,2,"\xff\xd9"))return false;
- bytes=b.substr(396,len);return true;
+ if(!readSharedAt(file,kAsavJpegAt,len,b)||b.compare(0,3,"\xff\xd8\xff")||b.compare(len-2,2,"\xff\xd9"))return false;
+ bytes=std::move(b);return true;
 }
 inline std::wstring uniquePhoto(const std::wstring& path,uint64_t time){
  if(path.empty())return {};

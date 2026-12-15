@@ -1,4 +1,5 @@
 #include "../src/probe/Watch.hpp"
+#include "../src/Retry.hpp"
 #include <iostream>
 #include <string>
 #define CHECK(x) do { if(!(x)){std::cerr<<"Failure line "<<__LINE__<<"\n";return 1;} }while(false)
@@ -37,5 +38,14 @@ int main(){
     CHECK(!c.armed(0)); c.arm(A,1000); CHECK(c.armed(5999) && c.armed(6000));
     CHECK(c.take(6000,got) && got.ref==A.ref && !c.armed(6000));   // une seule fois
     c.arm(A,1000); CHECK(!c.take(6001,got));              // trop tard
+    // nouvel essai : 100, 200, 400 ms... plafonne a 2 s ; reussite = on repart de zero
+    Retry rt(100,2000);
+    CHECK(rt.due(0) && rt.failures()==0);
+    rt.fail(1000); CHECK(!rt.due(1099) && rt.due(1100) && rt.failures()==1);
+    rt.fail(1100); CHECK(!rt.due(1299) && rt.due(1300));
+    for(int i=0;i<10;i++) rt.fail(5000);
+    CHECK(!rt.due(6999) && rt.due(7000) && rt.failures()==12);   // plafond 2 s
+    rt.ok(); CHECK(rt.due(0) && rt.failures()==0);
+    rt.fail(0); CHECK(rt.due(100));                                // delai initial retrouve
     std::cout<<"watch OK\n";
 }

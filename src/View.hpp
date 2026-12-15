@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "App.hpp"
+#include "Text.hpp"
 #include <windows.h>
 #include <objidl.h>
 #pragma warning(push)
@@ -7,6 +8,7 @@
 #include <gdiplus.h>
 #pragma warning(pop)
 #include <ctime>
+#include <map>
 #include <memory>
 #include <cstring>
 namespace sc {
@@ -40,15 +42,35 @@ inline std::wstring wide(const std::string& s){
 // Le rendu est 100 % procedural (formes et textes GDI+) : aucune image fixe n'est requise.
 // Seuls fichiers lus : les portraits photos\<id>.jpg, facultatifs (sans portrait -> pastille de couleur).
 // load() ne fait donc que demarrer GDI+ ; status recoit le code GDI+ en cas d'echec.
+// Portraits : decodes une seule fois puis gardes en memoire (cache borne, fil de rendu uniquement).
+// Le JPEG est recopie dans un bitmap memoire : le fichier n'est pas garde ouvert. Un portrait absent
+// n'est pas memorise (il peut arriver plus tard : copie differee de la photo).
 struct Assets{
+ static constexpr size_t kPortraitCache=16;
  ULONG_PTR token{};std::wstring path;
+ mutable std::map<std::string,std::unique_ptr<Gdiplus::Bitmap>> portraits;
+ mutable unsigned decoded=0;   // nombre de JPEG decodes (tests)
  bool load(const std::wstring& dir,int& status){
   path=dir;Gdiplus::GdiplusStartupInput input;
   status=int(Gdiplus::GdiplusStartup(&token,&input,nullptr));
   if(status!=Gdiplus::Ok)token=0;
   return status==Gdiplus::Ok;
  }
- ~Assets(){if(token)Gdiplus::GdiplusShutdown(token);}
+ Gdiplus::Bitmap* portrait(const std::string& name)const{
+  if(!validPortrait(name))return nullptr;
+  if(auto it=portraits.find(name);it!=portraits.end())return it->second.get();
+  Gdiplus::Bitmap file((path+L"\\photos\\"+utf16(name)).c_str());
+  if(file.GetLastStatus()!=Gdiplus::Ok||!file.GetWidth()||!file.GetHeight())return nullptr;
+  auto copy=std::make_unique<Gdiplus::Bitmap>(int(file.GetWidth()),int(file.GetHeight()),PixelFormat32bppPARGB);
+  {Gdiplus::Graphics g(copy.get());if(g.DrawImage(&file,0,0,int(file.GetWidth()),int(file.GetHeight()))!=Gdiplus::Ok)return nullptr;}
+  ++decoded;
+  if(portraits.size()>=kPortraitCache)portraits.clear();
+  return portraits.emplace(name,std::move(copy)).first->second.get();
+ }
+ static bool validPortrait(const std::string& n){
+  return n.size()>4&&n.ends_with(".jpg")&&validId(n.substr(0,n.size()-4));
+ }
+ ~Assets(){portraits.clear();if(token)Gdiplus::GdiplusShutdown(token);}   // bitmaps liberes AVANT l'arret de GDI+
 };
 namespace glass{
 using namespace Gdiplus;
@@ -69,9 +91,9 @@ struct Painter{
   g.DrawString(s.c_str(),-1,&font,RectF(float(x),float(y),float(w),float(sz*2)),&fmt,&b);
  }
  bool photo(const Assets& a,const Entry& e,int x,int y,int w,int h,bool circle){
-  if(e.portrait.empty()||e.portrait.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")!=std::string::npos||!e.portrait.ends_with(".jpg"))return false;
-  Bitmap im((a.path+L"\\photos\\"+wide(e.portrait)).c_str());
-  if(im.GetLastStatus()!=Ok||!im.GetWidth()||!im.GetHeight())return false;
+  Bitmap* pim=a.portrait(e.portrait);
+  if(!pim)return false;
+  Bitmap& im=*pim;
   int iw=int(im.GetWidth()),ih=int(im.GetHeight());
   int sw=std::min(iw,ih*w/h),sh=std::min(ih,iw*h/w);
   GraphicsPath p;if(circle)p.AddEllipse(x,y,w,h);

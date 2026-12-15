@@ -17,6 +17,7 @@
 #include "Gallery.hpp"
 #include "PadVise.hpp"
 #include "Version.hpp"
+#include "Retry.hpp"
 #include <atomic>
 #include <cstdarg>
 #include <type_traits>
@@ -31,6 +32,10 @@
 
 namespace {
 using sc::kVersion;
+// Delais (ms)
+constexpr sc::Ms kBridgeRetryMs = 2000;                          // pont d'affichage VISE absent
+constexpr sc::Ms kUploadRetryFirstMs = 100, kUploadRetryMaxMs = 2000;   // envoi d'image refuse
+constexpr unsigned kGameUiRetryMs = 1000;                        // interface du jeu pas encore prete
 vise::Host g_host;
 vise_handle_t g_fiber{}, g_hud{}, g_key{};
 std::atomic<bool> g_stop{false};
@@ -45,12 +50,20 @@ sc::Ms nowMs() {
     return static_cast<sc::Ms>(std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count());
 }
-std::wstring dataDir() {   // ...\plugins\StreetContacts
-    wchar_t p[MAX_PATH] = {};
-    const DWORD n = GetModuleFileNameW(g_module, p, MAX_PATH);
-    std::wstring s(p, n);
-    const size_t cut = s.find_last_of(L"\\/");
-    return (cut == std::wstring::npos ? std::wstring(L".") : s.substr(0, cut)) + L"\\StreetContacts";
+// ...\plugins\StreetContacts : calcule une seule fois (premier appel, apres que g_module est connu).
+// Chemin long accepte (jusqu'a 32 767 caracteres), espaces et accents compris (UTF-16 de bout en bout).
+const std::wstring& dataDir() {
+    static const std::wstring dir = [] {
+        std::wstring p(MAX_PATH, L'\0');
+        for (;;) {
+            const DWORD n = GetModuleFileNameW(g_module, p.data(), DWORD(p.size()));
+            if (n < p.size() || p.size() >= 32768) { p.resize(n); break; }
+            p.resize(p.size() * 2);
+        }
+        const size_t cut = p.find_last_of(L"\\/");
+        return (cut == std::wstring::npos ? std::wstring(L".") : p.substr(0, cut)) + L"\\StreetContacts";
+    }();
+    return dir;
 }
 template <class Fn> Fn coreFn(const char* name) {
     const HMODULE core = GetModuleHandleW(L"vise_core.dll");
@@ -127,9 +140,11 @@ void renderLoop() {
 
 // ---------------- affichage (fil de rendu de l'overlay VISE) ----------------
 vise_luau_ui_bridge_v1 g_bridge{};
-bool g_bridgeOk = false, g_bridgeTried = false;
+bool g_bridgeOk = false;
+sc::Retry g_bridgeRetry{kBridgeRetryMs, kBridgeRetryMs};   // pont absent : nouvel essai toutes les 2 s
 uint32_t g_canvas = 0; int g_canvasW = 0, g_canvasH = 0;
-unsigned g_uploaded = 0;
+unsigned g_uploaded = 0;                                    // dernier rendu reellement envoye au canvas
+sc::Retry g_uploadRetry{kUploadRetryFirstMs, kUploadRetryMaxMs};
 sc::ViewState g_shownState; sc::Placement g_shownPlace; unsigned g_shownGen = 0;
 bool g_hudVisible = false; unsigned g_hudOpenGen = 0;   // copie de g_visible / g_wantOpenGen lue d'un bloc
 bool g_drawLogged = false;
@@ -138,32 +153,46 @@ void VISE_CALL onHud(void*, const vise_draw_api_v1* draw) {
     if (!draw) return;
     const int vw = int(draw->viewport_width), vh = int(draw->viewport_height);
     if (vw != g_vw || vh != g_vh) { g_vw = vw; g_vh = vh; g_cv.notify_one(); }
-    if (!g_bridgeTried) {
-        g_bridgeTried = true;
+    const sc::Ms now = nowMs();
+    if (!g_bridgeOk && g_bridgeRetry.due(now)) {
         using GetBridge = int(VISE_CALL*)(void*, uint32_t);
         const auto get = coreFn<GetBridge>("vise_core_get_ui_bridge");
+        g_bridge = {};
         g_bridge.size = sizeof(g_bridge);
-        if (get && get(&g_bridge, sizeof(g_bridge)) && SC_HAS(g_bridge, create_canvas) && SC_HAS(g_bridge, update_canvas) &&
-            SC_HAS(g_bridge, draw_canvas)) g_bridgeOk = true;
-        logf(g_bridgeOk ? VISE_LOG_INFO : VISE_LOG_ERROR, "pont d'affichage VISE : %s (taille %u)",
-             g_bridgeOk ? "OK" : "INDISPONIBLE", g_bridge.size);
+        g_bridgeOk = get && get(&g_bridge, sizeof(g_bridge)) && SC_HAS(g_bridge, create_canvas) &&
+                     SC_HAS(g_bridge, update_canvas) && SC_HAS(g_bridge, draw_canvas);
+        if (g_bridgeOk) {
+            logf(VISE_LOG_INFO, "pont d'affichage VISE : OK (taille %u, essai %u)", g_bridge.size, g_bridgeRetry.failures() + 1);
+            g_bridgeRetry.ok();
+        } else {
+            if (g_bridgeRetry.failures() == 0)   // un seul message, pas un par essai
+                logf(VISE_LOG_WARN, "pont d'affichage VISE indisponible, nouvel essai toutes les %u s", unsigned(kBridgeRetryMs / 1000));
+            g_bridgeRetry.fail(now);
+        }
     }
     if (!g_bridgeOk) return;
     {   // etat partage lu d'un bloc sous g_mx ; verrou deja pris : on garde la copie precedente
         std::unique_lock<std::mutex> lk(g_mx, std::try_to_lock);
         if (lk.owns_lock()) { g_hudVisible = g_visible; g_hudOpenGen = g_wantOpenGen; }
-        if (lk.owns_lock() && g_frame.serial != g_uploaded && !g_frame.rgba.empty()) {
+        // g_frame est toujours une image complete (rendue a part puis echangee sous g_mx) : pas de dechirure.
+        if (lk.owns_lock() && g_frame.serial != g_uploaded && !g_frame.rgba.empty() && g_uploadRetry.due(now)) {
             const sc::Placement& p = g_frame.place;
             if (!g_canvas || g_canvasW != p.cw || g_canvasH != p.ch) {
                 if (g_canvas && SC_HAS(g_bridge, destroy_canvas)) g_bridge.destroy_canvas(g_bridge.ctx, g_canvas);
                 g_canvas = g_bridge.create_canvas(g_bridge.ctx, uint32_t(p.cw), uint32_t(p.ch));
-                g_canvasW = p.cw; g_canvasH = p.ch;
-                logf(g_canvas ? VISE_LOG_INFO : VISE_LOG_ERROR, "canvas %dx%d : id=%u", p.cw, p.ch, g_canvas);
+                g_canvasW = g_canvas ? p.cw : 0; g_canvasH = g_canvas ? p.ch : 0;
+                if (g_canvas || g_uploadRetry.failures() == 0)
+                    logf(g_canvas ? VISE_LOG_INFO : VISE_LOG_ERROR, "canvas %dx%d : id=%u", p.cw, p.ch, g_canvas);
             }
             if (g_canvas && g_bridge.update_canvas(g_bridge.ctx, g_canvas, g_frame.rgba.data(), g_frame.rgba.size(), uint32_t(p.cw) * 4u)) {
                 g_shownState = g_frame.state; g_shownPlace = p; g_shownGen = g_frame.openGen;
+                g_uploaded = g_frame.serial;   // marque envoye seulement apres reussite
+                if (g_uploadRetry.failures()) logf(VISE_LOG_INFO, "envoi de l'image retabli apres %u echec(s)", g_uploadRetry.failures());
+                g_uploadRetry.ok();
+            } else {
+                if (g_uploadRetry.failures() == 0) logf(VISE_LOG_WARN, "envoi de l'image refuse : nouvel essai");
+                g_uploadRetry.fail(now);   // 100 ms, 200, 400... jusqu'a 2 s
             }
-            g_uploaded = g_frame.serial;
         }
     }
     // pas d'ancien ecran a la reouverture : on attend le rendu de cette ouverture-ci
@@ -217,7 +246,10 @@ void publish(const sc::App& app, sc::Ms now, bool visible) {
 void VISE_CALL fiber(void*) {
     sc::Inv inv(g_host);
     GameUi ui;
-    while (!g_stop && !ui.get()) g_host.script_wait(1000);
+    for (unsigned tries = 0; !g_stop && !ui.get(); ++tries) {
+        if (tries == 0) logf(VISE_LOG_INFO, "interface du jeu indisponible, nouvelle tentative chaque seconde");
+        g_host.script_wait(kGameUiRetryMs);
+    }
     if (g_stop) return;
     logf(VISE_LOG_INFO, "StreetContacts %s : interface du jeu disponible, natives %s", kVersion, inv.ready() ? "OK" : "INDISPONIBLES");
 

@@ -4,7 +4,7 @@ Plugin VISE (Windows x64) qui ajoute l'application **StreetContacts** dans le t�
 
 - L'application s'affiche directement sur l'écran du téléphone, en perspective.
 - Prends en photo une passante en portrait proche (2,5 m maximum, cadrée au moins 1 s), puis appuie sur **F2** pour créer un nouveau contact.
-- Clavier : flèches haut/bas, Entrée, Retour arrière.
+- Clavier : flèches haut/bas, Entrée, Retour arrière. Manette Xbox prise en charge.
 - Les contacts sont enregistrés dans `plugins\StreetContacts\contacts.json`, jamais dans les sauvegardes du jeu.
 - Le plugin ne fait que lire le jeu : il n'y écrit jamais.
 
@@ -14,8 +14,9 @@ Plugin VISE (Windows x64) qui ajoute l'application **StreetContacts** dans le t�
 src/                 code du plugin (plugin.cpp + en-têtes)
   probe/             lecture de la cible visée par la caméra
 tests/               tests hors jeu (app, pad, render, store, watch)
-data/StreetContacts/ fichiers à copier à côté du plugin (icône, sons)
+data/StreetContacts/ fichiers à copier à côté du plugin (icône, sons, images ui)
 scripts/build.bat    compilation rapide sans CMake
+scripts/make_ui.ps1  régénère les images ui (powershell -File scripts\make_ui.ps1 -out data\StreetContacts\ui)
 CMakeLists.txt       compilation avec CMake
 ```
 
@@ -52,6 +53,7 @@ plugins\
   StreetContacts\
     icon.png
     glass\open.wav, reply.wav, select.wav, tick.wav
+    ui\                     (images de l'application)
 ```
 
 Copie le contenu de `data\StreetContacts\` dans `plugins\StreetContacts\`.

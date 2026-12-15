@@ -1,18 +1,39 @@
-﻿#pragma once
+#pragma once
 #include "Store.hpp"
 #include <mmsystem.h>
 namespace sc {
 inline uint64_t stamp(FILETIME ft){return (uint64_t(ft.dwHighDateTime)<<32)|ft.dwLowDateTime;}
 inline uint64_t wall(){FILETIME ft;GetSystemTimeAsFileTime(&ft);return stamp(ft);}
+// Lecture en partage complet : le jeu peut ecrire, renommer ou supprimer le fichier pendant qu'on le lit.
+inline bool readShared(const std::wstring& file,std::string& out){
+ HANDLE h=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+ if(h==INVALID_HANDLE_VALUE)return false;
+ LARGE_INTEGER size{};bool ok=GetFileSizeEx(h,&size)&&size.QuadPart>0&&size.QuadPart<=(8ll<<20);
+ if(ok){out.resize(size_t(size.QuadPart));DWORD n=0;ok=ReadFile(h,out.data(),DWORD(out.size()),&n,nullptr)&&n==out.size();}
+ CloseHandle(h);return ok;
+}
+// Dossier de la galerie : %APPDATA%\app.skuza.vodka\data\<profil>\storage, celui dont la photo GA4* est la plus recente.
 inline std::wstring gallery(){
  wchar_t dir[1024]{};
  auto n=GetEnvironmentVariableW(L"APPDATA",dir,1024);
  if(!n||n>=1024)return {};
- return std::wstring(dir)+L"\\app.skuza.vodka\\data\\7952987A\\storage";
+ const std::wstring root=std::wstring(dir)+L"\\app.skuza.vodka\\data";
+ std::wstring best;uint64_t bestTime=0;
+ WIN32_FIND_DATAW p{};HANDLE ps=FindFirstFileW((root+L"\\*").c_str(),&p);
+ if(ps==INVALID_HANDLE_VALUE)return {};
+ do{
+  if(!(p.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)||(p.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||p.cFileName[0]==L'.')continue;
+  const std::wstring st=root+L"\\"+p.cFileName+L"\\storage";
+  WIN32_FIND_DATAW f{};HANDLE fs=FindFirstFileW((st+L"\\GA4*_*").c_str(),&f);
+  if(fs==INVALID_HANDLE_VALUE)continue;
+  do{ if(stamp(f.ftLastWriteTime)>bestTime){bestTime=stamp(f.ftLastWriteTime);best=st;} }while(FindNextFileW(fs,&f));
+  FindClose(fs);
+ }while(FindNextFileW(ps,&p));
+ FindClose(ps);return best;
 }
 inline bool jpeg(const std::wstring& file,std::string& bytes){
  std::string b;
- if(!store::readFile(file,b)||b.size()<404||b.compare(0,4,"ASAV")||b.compare(384,4,"JPEG"))return false;
+ if(!readShared(file,b)||b.size()<404||b.compare(0,4,"ASAV")||b.compare(384,4,"JPEG"))return false;
  unsigned len=0;memcpy(&len,b.data()+392,4);
  if(len<8||len>b.size()-396||b.compare(396,3,"\xff\xd8\xff")||b.compare(394+len,2,"\xff\xd9"))return false;
  bytes=b.substr(396,len);return true;

@@ -16,7 +16,7 @@
 #include "Screen.hpp"
 #include "View.hpp"
 #include "Gallery.hpp"
-#include "Pad.hpp"
+#include "PadVise.hpp"
 #include <atomic>
 #include <cstdarg>
 #include <type_traits>
@@ -255,61 +255,59 @@ void VISE_CALL fiber(void*) {
         PlaySoundW(path.c_str(),nullptr,SND_FILENAME|SND_ASYNC|SND_NODEFAULT|SND_NOSTOP);
     };
     sc::Ref lastRef{}; int lastClass = -1; sc::Seen lastSeen{};
-    sc::Pad pad; bool warned=false; sc::Ms closedUntil=0;
+    bool prevPhone = false;
     unsigned launches = 0;
+    sc::Pad pad;
+    bool holdBlock = false;          // apres fermeture : on coupe encore tant qu'un bouton est tenu
+    int padMode = -2;                // journal : -1 actions du jeu, 1 XInput
 
     while (!g_stop) {
         const sc::Ms now = nowMs();
-        unsigned keys = g_keys.exchange(0);
+        const unsigned keys = g_keys.exchange(0);
         const bool phone = ui.phoneOpen();
-        DWORD pid=0;
-        GetWindowThreadProcessId(GetForegroundWindow(),&pid);
-        const bool focused=pid==GetCurrentProcessId();
-        if(!focused){app.close();pad={};keys=0;confirm.cancel();recent.clear();}
-        bool start=false;
+        if (phone != prevPhone) {
+            prevPhone = phone;
+            if (app.open) { ignoreUntil = now + 300; logf(VISE_LOG_INFO, "telephone %s, application toujours ouverte", phone ? "ouvert" : "range"); }
+        }
 
         // ouverture depuis la tuile
         uint32_t opened = 0;
-        if (ui.t.phone_app_poll(ui.t.ctx, tile, &opened) == VISE_OK && opened == tile && !app.open && focused && now>=closedUntil) {
-            start=true;
+        if (ui.t.phone_app_poll(ui.t.ctx, tile, &opened) == VISE_OK && opened == tile) {
             ++launches; sound(L"open");ignoreUntil=now+280;
             confirm.cancel();
             if (!app.open) app.toggle();
+            { const int x = pad.readXInput(); pad.sync(x >= 0 ? unsigned(x) : sc::Pad::readGame(inv)); }
             logf(VISE_LOG_INFO, "ouverture #%u (telephone ouvert=%d, images %s)", launches, phone ? 1 : 0,
                  g_assetsOk ? "OK" : (g_assetsFailed ? "MANQUANTES" : "en chargement"));
         }
 
-        // VISE ui_kit_game.luau: action hashes, pad 0, last argument false.
-        if(app.open||pad.drain){
-            const auto hit=pad.read(start);
-            if(start)logf(VISE_LOG_INFO,"Xbox slot=%d",pad.slot);
-            if(app.open||pad.drain){
-                constexpr uint32_t controls[]={0x911CB09E,0x0DC15ADD,0x6319DB71,
-                  0x4403F97F,0xB1DA5574,0x05CA7C52,
-                  0x43DBF61F,0x37933367,0xC7B5340A,
-                  0x308588E6,0x22A3B800,0x156F7119};
-                bool ok=true;
-                for(auto hash:controls)ok=inv.invoke_void(0xF863094301664992ULL,int32_t(0),hash,false)&&ok;
-                if(!phone){
-                    for(uint32_t hash:{0x4CF871D0u,0x972F8D1Eu,0x8FFC75D6u,0xB2F377E8u})
-                        ok=inv.invoke_void(0xF863094301664992ULL,int32_t(0),hash,false)&&ok;
-                }
-                if(!ok&&!warned){warned=true;logf(VISE_LOG_WARN,"blocage commandes incomplet");}
+        // manette : lecture + blocage du jeu tant que l'application est ouverte
+        unsigned padKeys = 0;
+        if (app.open || holdBlock) {
+            const int x = pad.readXInput();
+            const unsigned held = x >= 0 ? unsigned(x) : sc::Pad::readGame(inv);
+            const int mode = x >= 0 ? 1 : -1;
+            if (mode != padMode) { padMode = mode; logf(VISE_LOG_INFO, "manette : %s", mode > 0 ? "XInput (le telephone du jeu est aussi coupe)" : "actions du jeu"); }
+            sc::Pad::block(inv, x >= 0);
+            const unsigned e = pad.edges(held);
+            if (app.open) {
+                if (e & sc::PUp) padKeys |= kUp;
+                if (e & sc::PDown) padKeys |= kDown;
+                if (e & sc::PAccept) padKeys |= kEnter;
+                if (e & sc::PBack) padKeys |= kBack;
             }
-            if(hit&&app.open&&now>=ignoreUntil){
-                keys=hit==XINPUT_GAMEPAD_B?kBack:hit==XINPUT_GAMEPAD_A?kEnter:hit==XINPUT_GAMEPAD_DPAD_UP?kUp:kDown;
-                logf(VISE_LOG_INFO,"Xbox bouton=%u ecran=%d",hit,int(app.screen));
-            }
+            holdBlock = !app.open && held != 0;
         }
+        const unsigned allKeys = keys | padKeys;
+
         // navigation
         if(replyAt && now>=replyAt){sound(L"reply");replyAt=0;}
         if (app.open && now>=ignoreUntil) {
-            if(keys&(kUp|kDown|kEnter|kBack))sound((keys&kEnter)?L"select":L"tick");
-            if (keys & kUp) app.press(sc::Key::Up, now);
-            if (keys & kDown) app.press(sc::Key::Down, now);
-            if (keys & kEnter) app.press(sc::Key::Enter, now);
-            if (keys & kBack) app.press(sc::Key::Back, now);
-            if(!app.open){pad.drain=pad.previous!=0;closedUntil=now+400;}
+            if(allKeys&(kUp|kDown|kEnter|kBack))sound((allKeys&kEnter)?L"select":L"tick");
+            if (allKeys & kUp) app.press(sc::Key::Up, now);
+            if (allKeys & kDown) app.press(sc::Key::Down, now);
+            if (allKeys & kEnter) app.press(sc::Key::Enter, now);
+            if (allKeys & kBack) { app.press(sc::Key::Back, now); if (!app.open) holdBlock = true; }
         }
 
         // F2 apres une photo valide
@@ -352,7 +350,7 @@ void VISE_CALL fiber(void*) {
 
         // photo (lecture seule)
         const bool newPhoto = photo.tick(inv, now);
-        if (focused && !app.open && !newPhoto && photo.phoneOut() && aimEvery.due(now)) {
+        if (!newPhoto && photo.phoneOut() && aimEvery.due(now)) {
             if (const auto ref = sc::aimRead(inv)) {
                 if (lastClass < 0 || !(*ref == lastRef)) { lastRef = *ref; lastClass = sc::classify(inv, *ref, lastSeen); }
                 if (lastClass == 1) recent.see(lastSeen, now);

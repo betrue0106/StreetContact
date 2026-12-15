@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "App.hpp"
 #include <windows.h>
 #include <objidl.h>
@@ -132,7 +132,7 @@ struct Painter{
     card(24,576,352,57,26,blue);text(L"Envoyer",24,591,352,19,0xffffffff,true,true);
    }
   }
-  text(v.readOnly?L"Lecture seule":L"↑ ↓   Parcourir       A   Valider       B   Retour",12,676,376,15,muted,false,true);
+  text(v.readOnly?L"Lecture seule":L"↑ ↓   Parcourir      Entrée   Valider      Retour",12,676,376,15,muted,false,true);
  }
 };
 inline bool render(const Assets& a,const ViewState& v,std::vector<unsigned char>& out){

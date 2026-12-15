@@ -18,6 +18,8 @@
 #include "PadVise.hpp"
 #include "Version.hpp"
 #include "Retry.hpp"
+#include "Loc.hpp"
+#include "Settings.hpp"
 #include <atomic>
 #include <cstdarg>
 #include <type_traits>
@@ -51,6 +53,7 @@ vise::Host g_host;
 vise_handle_t g_fiber{}, g_hud{}, g_key{};
 std::atomic<bool> g_stop{false};
 HMODULE g_module = nullptr;
+sc::Settings g_settings;  // lus au chargement du plugin, en lecture seule ensuite
 
 void logf(vise_log_level_t lvl, const char* fmt, ...) {
     char line[kLogLine];
@@ -470,7 +473,7 @@ void VISE_CALL fiber(void*) {
             sc::Seen who{};
             confirm.take(now, who);
             const int r = app.add(who.ref, who.model, sc::newId(), met);
-            char msg[96];
+            std::string msg;
             if (r >= 0) {
                 sc::nameNew(app, unsigned(r));
                 auto& c = app.edit(unsigned(r));
@@ -484,10 +487,10 @@ void VISE_CALL fiber(void*) {
                 }
                 logf(VISE_LOG_INFO, "portrait %s", c.portrait.empty() ? "indisponible" : "OK");
                 sound(L"select");
-                std::snprintf(msg, sizeof msg, "%s ajoutée à tes contacts", app.at(unsigned(r)).name.c_str());
+                msg = sc::trf("toast.added", app.at(unsigned(r)).name.c_str());
             } else
-                std::snprintf(msg, sizeof msg, "%s", r == -1 ? "Déjà dans tes contacts" : "Contacts pleins (12)");
-            ui.toast(msg);
+                msg = r == -1 ? sc::tr("toast.duplicate") : sc::trf("toast.full", sc::App::kMax);
+            ui.toast(msg.c_str());
             logf(VISE_LOG_INFO, "contact %d | modele=%016llX", r, static_cast<unsigned long long>(who.model));
         }
 
@@ -505,16 +508,16 @@ void VISE_CALL fiber(void*) {
         }
         unsigned sentIndex = 0;
         if (app.takeSend(sentIndex)) {
-            sc::recordSend(app, sentIndex, sc::unixNow());
+            sc::recordSend(app, sentIndex, sc::unixNow(), sc::tr("message.me"), sc::tr("message.her"));
             replyAt = now + sc::App::kReplyDelay;
         }
         switch (saver.step(now, app, store)) {
         case sc::Saver::Step::Saved:
-            if (saveFailed) ui.toast("Sauvegarde des contacts rétablie");
+            if (saveFailed) ui.toast(sc::tr("toast.save.restored").c_str());
             saveFailed = false;
             break;
         case sc::Saver::Step::Failed:
-            if (!saveFailed) ui.toast("Contacts non sauvegardés, nouvel essai automatique");
+            if (!saveFailed) ui.toast(sc::tr("toast.save.failed").c_str());
             saveFailed = true;
             logf(VISE_LOG_WARN, "echec d'enregistrement de contacts.json");
             break;
@@ -564,13 +567,10 @@ void VISE_CALL fiber(void*) {
                     meet.hasPos = true;
                     meet.x = pos->x;
                     meet.y = pos->y;
-                    meet.z = pos->z;
-                    char loc[96];
-                    std::snprintf(loc, sizeof loc, "Position   X %.0f   ·   Y %.0f", meet.x, meet.y);
-                    meet.place = loc;
+                    meet.z = pos->z;  // le texte du lieu est compose a l'affichage, dans la langue choisie
                 }
                 confirm.arm(who, now);
-                ui.toast("Passante cadrée : F2 pour l'enregistrer");
+                ui.toast(sc::tr("toast.photo.ready").c_str());
             }
             logf(VISE_LOG_INFO, "photo femme=%d dist=%.2f tenue=%llu ms -> %s", who.female ? 1 : 0, dist,
                  static_cast<unsigned long long>(held), ok ? "confirmation proposee" : "ignoree");
@@ -595,6 +595,20 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
                    std::string(sc::kLogTag) + "VISE sans fibres, overlay ou clavier : StreetContacts desactive");
         return VISE_OK;
     }
+    // reglages et langue : lus une fois, avant tout fil (lecture seule ensuite)
+    CreateDirectoryW(dataDir().c_str(), nullptr);
+    bool created = false;
+    g_settings = sc::loadSettings(dataDir() + L"\\settings.ini", &created);
+    const std::string lang = sc::loc::choose(g_settings.lang, GetUserDefaultUILanguage());
+    std::vector<std::string> rejected;
+    const bool translated =
+        lang != "fr" && sc::loc::ui().loadFile(dataDir() + L"\\lang\\" + sc::utf16(lang) + L".lang", &rejected);
+    logf(VISE_LOG_INFO, "reglages%s : langue %s (%s), volume %d%s", created ? " crees" : "", lang.c_str(),
+         lang == "fr" ? "integree"
+         : translated ? "fichier lang"
+                      : "fichier absent, francais",
+         g_settings.volume, g_settings.mute ? ", muet" : "");
+    for (const std::string& k : rejected) logf(VISE_LOG_WARN, "traduction refusee (%s) : francais conserve", k.c_str());
     g_stop = false;
     g_render = std::thread(renderLoop);
     g_host.register_hud(&onHud, nullptr, &g_hud);

@@ -2,6 +2,7 @@
 #include "App.hpp"
 #include "Text.hpp"
 #include "Screen.hpp"
+#include "Loc.hpp"
 #include <windows.h>
 #include <objidl.h>
 #pragma warning(push)
@@ -18,6 +19,8 @@ struct Entry {
     std::string name, phone, portrait, place;
     long long date{};
     unsigned look{};
+    bool hasPos{};  // lieu affiche d'apres les coordonnees, dans la langue choisie
+    double x{}, y{};
     bool operator==(const Entry&) const = default;
 };
 struct ViewState {
@@ -40,7 +43,7 @@ inline ViewState snapshotOf(const App& a, AppMs t) {
     v.confirmLeft = a.confirmLeft(t);
     for (unsigned i = 0; i < v.count; i++) {
         const auto& c = a.at(i);
-        v.rows[i] = {c.name, c.phone, c.portrait, c.meet.place, c.metAt, c.look};
+        v.rows[i] = {c.name, c.phone, c.portrait, c.meet.place, c.metAt, c.look, c.meet.hasPos, c.meet.x, c.meet.y};
     }
     if (v.sel < v.count) {
         v.sent = a.at(v.sel).sent;
@@ -101,6 +104,24 @@ constexpr float kDesignScale = 1.36f;
 constexpr ARGB kAvatarColors[] = {0xffbe426d, 0xffbd5e21, 0xff188363, 0xff7752ac, 0xff087992, 0xff3d65bf};
 constexpr unsigned kListRows = 6;              // lignes visibles dans la liste
 constexpr long long kMaxDate = 32503680000LL;  // 01/01/3000 : au-dela, date jugee invalide
+// Police : Segoe UI ; texte chinois, japonais ou coreen -> premiere police CJK installee (GDI+ ne fait pas de
+// substitution glyphe par glyphe). Les emoji s'affichent en monochrome, ou en carre si la police ne les a pas.
+inline bool needsCjk(const std::wstring& s) {
+    for (const wchar_t c : s)
+        if ((c >= 0x2E80 && c <= 0x9FFF) || (c >= 0xAC00 && c <= 0xD7AF) || (c >= 0xF900 && c <= 0xFAFF) ||
+            (c >= 0xFF00 && c <= 0xFFEF))
+            return true;
+    return false;
+}
+inline const wchar_t* fontFor(const std::wstring& s) {
+    if (!needsCjk(s)) return L"Segoe UI";
+    static const wchar_t* const cjk = [] {
+        for (const wchar_t* n : {L"Yu Gothic UI", L"Meiryo UI", L"Microsoft YaHei UI", L"Malgun Gothic"})
+            if (FontFamily(n).IsAvailable()) return n;
+        return L"Segoe UI";
+    }();
+    return cjk;
+}
 struct Painter {
     Graphics& g;
     void card(int x, int y, int w, int h, int r, ARGB color, ARGB border = 0) {
@@ -119,7 +140,7 @@ struct Painter {
         }
     }
     void text(std::wstring s, int x, int y, int w, int sz, ARGB color = ink, bool bold = false, bool center = false) {
-        Font font(L"Segoe UI", float(sz), bold ? FontStyleBold : FontStyleRegular, UnitPixel);
+        Font font(fontFor(s), float(sz), bold ? FontStyleBold : FontStyleRegular, UnitPixel);
         SolidBrush b(color);
         StringFormat fmt;
         fmt.SetFormatFlags(StringFormatFlagsNoWrap);
@@ -170,7 +191,7 @@ struct Painter {
         text(std::to_wstring(v.count) + L" / " + std::to_wstring(App::kMax), 301, 30, 76, 15, blue, true, true);
         const auto& e = v.rows[v.sel < App::kMax ? v.sel : 0];
         if (v.screen == Screen::List) {
-            text(L"Contacts", 21, 72, 350, 36, ink, true);
+            text(wtr("list.title"), 21, 72, 350, 36, ink, true);
             if (!v.count) {
                 card(24, 213, 352, 239, 30, 0x9effffff, 0xffffffff);
                 card(168, 247, 64, 50, 14, 0xffdce9ff);
@@ -179,9 +200,9 @@ struct Painter {
                 g.FillEllipse(&l, 187, 259, 26, 26);
                 SolidBrush w(0xffffffff);
                 g.FillEllipse(&w, 192, 264, 16, 16);
-                text(L"Premier portrait", 26, 320, 348, 24, ink, true, true);
-                text(L"Cadre une passante de près,", 22, 363, 356, 17, muted, false, true);
-                text(L"prends la photo et confirme avec F2.", 16, 390, 368, 17, muted, false, true);
+                text(wtr("list.empty.title"), 26, 320, 348, 24, ink, true, true);
+                text(wtr("list.empty.line1"), 22, 363, 356, 17, muted, false, true);
+                text(wtr("list.empty.line2"), 16, 390, 368, 17, muted, false, true);
             }
             unsigned start = v.sel >= kListRows ? v.sel - (kListRows - 1) : 0;
             for (unsigned i = start; i < v.count && i < start + kListRows; ++i) {
@@ -202,20 +223,21 @@ struct Painter {
             text(utf16(e.phone), 10, 373, 380, 18, muted, false, true);
             card(24, 417, 352, 98, 22, 0xbfffffff, 0xffffffff);
             tm t{};
-            wchar_t date[64] = L"Date inconnue";
-            if (e.date > 0 && e.date < kMaxDate && localtime_s(&t, &e.date) == 0)
-                wcsftime(date, 64, L"%d/%m/%Y   ·   %H:%M", &t);
-            text(date, 40, 432, 320, 18, ink, true, true);
-            text(e.place.empty() ? L"Lieu indisponible" : utf16(e.place), 35, 468, 330, 16, muted, false, true);
+            wchar_t date[128] = {};
+            const bool dated = e.date > 0 && e.date < kMaxDate && localtime_s(&t, &e.date) == 0 &&
+                               wcsftime(date, std::size(date), wtr("detail.date.strftime").c_str(), &t) > 0;
+            text(dated ? std::wstring(date) : wtr("detail.date.unknown"), 40, 432, 320, 18, ink, true, true);
+            const std::wstring place = e.hasPos           ? utf16(trf("detail.place.position", e.x, e.y))
+                                       : !e.place.empty() ? utf16(e.place)
+                                                          : wtr("detail.place.unknown");
+            text(place, 35, 468, 330, 16, muted, false, true);
             for (int i = 0; i < 2; ++i) {
                 bool on = v.button == unsigned(i);
                 int y = 539 + i * 63;
                 ARGB c = i ? danger : blue;
                 card(24, y, 352, 53, 24, on ? c : 0xd9ffffff, white);
-                const std::wstring del = v.confirm
-                                             ? L"Confirmer la suppression (" + std::to_wstring(v.confirmLeft) + L" s)"
-                                             : std::wstring(L"Supprimer le contact");
-                text(i ? del : std::wstring(L"Messages"), 24, y + 12, 352, 19, on ? white : c, true, true);
+                const std::wstring del = v.confirm ? utf16(trf("detail.confirm", v.confirmLeft)) : wtr("detail.delete");
+                text(i ? del : wtr("detail.messages"), 24, y + 12, 352, 19, on ? white : c, true, true);
                 if (i && v.confirm) {  // barre qui se vide jusqu'a l'expiration
                     const int full = 300, w = int(full * v.confirmLeft / ((App::kConfirmDelay + 999) / 1000));
                     card(50, y + 44, full, 5, 2, 0x55ffffff);
@@ -227,24 +249,22 @@ struct Painter {
             text(utf16(e.name), 12, 165, 376, 25, ink, true, true);
             if (v.sent) {
                 card(77, 244, 300, 93, 26, blue);
-                text(L"Salut, c’était sympa de", 94, 262, 270, 18, 0xffffffff);
-                text(L"te rencontrer !", 94, 290, 270, 18, 0xffffffff);
+                text(wtr("thread.me.line1"), 94, 262, 270, 18, white);
+                text(wtr("thread.me.line2"), 94, 290, 270, 18, white);
                 if (v.reply) {
-                    text(L"Lu", 328, 344, 45, 14, muted);
-                    card(22, 386, 296, 93, 26, 0xf9ffffff, 0xffffffff);
-                    text(L"Haha oui, moi aussi !", 41, 403, 260, 18);
-                    text(L"À bientôt.", 41, 431, 260, 18);
+                    text(wtr("thread.read"), 328, 344, 45, 14, muted);
+                    card(22, 386, 296, 93, 26, 0xf9ffffff, white);
+                    text(wtr("thread.her.line1"), 41, 403, 260, 18);
+                    text(wtr("thread.her.line2"), 41, 431, 260, 18);
                 }
             } else {
-                text(L"Salut, c’était sympa de te rencontrer !", 12, 524, 376, 17, muted, false, true);
+                text(wtr("thread.preview"), 12, 524, 376, 17, muted, false, true);
                 card(24, 576, 352, 57, 26, blue);
-                text(L"Envoyer", 24, 591, 352, 19, 0xffffffff, true, true);
+                text(wtr("thread.send"), 24, 591, 352, 19, white, true, true);
             }
         }
-        const wchar_t* hint = v.readOnly                   ? L"Lecture seule      ← →   Contact"
-                              : v.screen == Screen::Detail ? L"← →   Contact      ↑ ↓   Choisir      Entrée   Valider"
-                                                           : L"↑ ↓   Parcourir      Entrée   Valider      Retour";
-        text(hint, 12, 676, 376, 15, muted, false, true);
+        const char* hint = v.readOnly ? "hint.readonly" : v.screen == Screen::Detail ? "hint.detail" : "hint.list";
+        text(wtr(hint), 12, 676, 376, 15, muted, false, true);
     }
 };
 inline bool render(const Assets& a, const ViewState& v, std::vector<unsigned char>& out) {

@@ -1,0 +1,33 @@
+# StreetContacts : français (référence, déjà intégré au plugin)
+# Modèle pour une nouvelle langue : copier ce fichier en <code>.lang (ex. it.lang), traduire après le « = ».
+# Garder exactement les mêmes %s %u %.0f, sinon la ligne est ignorée (le français est utilisé).
+# *.strftime : format de date (%d jour, %m mois, %Y année, %H:%M heure, %I %p heure 12 h).
+list.title = Contacts
+list.empty.title = Premier portrait
+list.empty.line1 = Cadre une passante de près,
+list.empty.line2 = prends la photo et confirme avec F2.
+detail.date.strftime = %d/%m/%Y   ·   %H:%M
+detail.date.unknown = Date inconnue
+detail.place.position = Position   X %.0f   ·   Y %.0f
+detail.place.unknown = Lieu indisponible
+detail.messages = Messages
+detail.delete = Supprimer le contact
+detail.confirm = Confirmer la suppression (%u s)
+thread.me.line1 = Salut, c’était sympa de
+thread.me.line2 = te rencontrer !
+thread.her.line1 = Haha oui, moi aussi !
+thread.her.line2 = À bientôt.
+thread.read = Lu
+thread.preview = Salut, c’était sympa de te rencontrer !
+thread.send = Envoyer
+hint.list = ↑ ↓   Parcourir      Entrée   Valider      Retour
+hint.detail = ← →   Contact      ↑ ↓   Choisir      Entrée   Valider
+hint.readonly = Lecture seule      ← →   Contact
+toast.added = %s ajoutée à tes contacts
+toast.duplicate = Déjà dans tes contacts
+toast.full = Contacts pleins (%u)
+toast.save.restored = Sauvegarde des contacts rétablie
+toast.save.failed = Contacts non sauvegardés, nouvel essai automatique
+toast.photo.ready = Passante cadrée : F2 pour l'enregistrer
+message.me = Salut, c'était sympa de te rencontrer !
+message.her = Haha oui, moi aussi ! À bientôt.

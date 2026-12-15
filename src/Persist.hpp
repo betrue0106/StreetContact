@@ -53,11 +53,13 @@ inline void nameNew(App& a, unsigned i) {
     c.name = kNames[c.look % App::kMax];
     c.phone = phoneOf(c.look);
 }
-// Apres un envoi dans l'application : la conversation recoit les deux messages horodates.
-inline void recordSend(App& a, unsigned i, long long now) {
+// Apres un envoi dans l'application : la conversation recoit les deux messages horodates, dans la langue
+// de l'interface au moment de l'envoi ; ensuite ils sont conserves tels quels (jamais retraduits).
+inline void recordSend(App& a, unsigned i, long long now, const std::string& me = kMsgMe,
+                       const std::string& her = kMsgHer) {
     Contact& c = a.edit(i);
-    c.messages.push_back({true, kMsgMe, now});
-    c.messages.push_back({false, kMsgHer, now + 3});
+    c.messages.push_back({true, me, now});
+    c.messages.push_back({false, her, now + 3});
 }
 // ouverture. Un chargement incomplet (contacts non repris) verrouille le fichier en lecture seule.
 struct OpenReport {

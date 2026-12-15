@@ -30,7 +30,7 @@ if(SC_HAVE_SDK AND NOT SC_TESTS_ONLY)
 endif()
 
 enable_testing()
-set(SC_TESTS watch_test app_test store_test render_test version_test)
+set(SC_TESTS watch_test app_test store_test render_test version_test loc_test)
 if(SC_HAVE_SDK AND NOT SC_TESTS_ONLY)
   list(APPEND SC_TESTS pad_test)
 endif()

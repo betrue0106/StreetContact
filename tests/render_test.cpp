@@ -1,6 +1,9 @@
 // Rendu Glass hors jeu + lecture des photos de la galerie (conteneur ASAV) + cache des portraits.
 // Ne depend PAS de la galerie du PC : une fausse photo du jeu est fabriquee ici.
 #include "../src/View.hpp"
+#ifndef SC_SOURCE_DIR
+#define SC_SOURCE_DIR ".."
+#endif
 #include "../src/Gallery.hpp"
 #include "../src/Screen.hpp"
 #include <cstdio>
@@ -130,6 +133,20 @@ int main() {
         std::vector<unsigned char> data;
         VERIFY(glass::render(a, v, data));
         std::ofstream("glass4.raw", std::ios::binary).write((char*)data.data(), std::streamsize(data.size()));
+    }
+    // meme fiche en anglais, nom japonais, lieu compose depuis les coordonnees (glass5.raw)
+    {
+        loc::ui().clear();
+        VERIFY(loc::ui().loadFile(utf16(std::string(SC_SOURCE_DIR) + "/data/plugins/StreetContacts/lang/en.lang")));
+        ViewState j = v;
+        j.rows[j.sel].name = "\xE3\x81\x95\xE3\x81\x8F\xE3\x82\x89";  // sakura
+        j.rows[j.sel].hasPos = true;
+        j.rows[j.sel].x = -1224;
+        j.rows[j.sel].y = 2872;
+        std::vector<unsigned char> data;
+        VERIFY(glass::render(a, j, data));
+        std::ofstream("glass5.raw", std::ios::binary).write((char*)data.data(), std::streamsize(data.size()));
+        loc::ui().clear();
     }
     v.button = 0;
     v.confirm = false;

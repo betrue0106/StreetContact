@@ -18,7 +18,7 @@ if not exist build mkdir build
 cd build
 set CL=/std:c++20 /utf-8 /EHsc /O2 /MT /W4 /DNOMINMAX /DWIN32_LEAN_AND_MEAN /I"%VISE_SDK%" /nologo
 cl /WX /permissive- /DVISE_PLUGIN_BUILD /LD ..\src\plugin.cpp ole32.lib user32.lib gdiplus.lib winmm.lib windowscodecs.lib /link /out:StreetContacts.asi || exit /b 2
-for %%a in (version render app watch store pad) do (
+for %%a in (version render app watch store loc pad) do (
   cl ..\tests\%%a_test.cpp ole32.lib user32.lib gdiplus.lib winmm.lib windowscodecs.lib || exit /b 3
   .\%%a_test.exe || exit /b 4
 )

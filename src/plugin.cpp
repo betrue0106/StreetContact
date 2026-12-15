@@ -20,6 +20,7 @@
 #include "Retry.hpp"
 #include "Loc.hpp"
 #include "Settings.hpp"
+#include "Sound.hpp"
 #include <atomic>
 #include <cstdarg>
 #include <type_traits>
@@ -53,7 +54,8 @@ vise::Host g_host;
 vise_handle_t g_fiber{}, g_hud{}, g_key{};
 std::atomic<bool> g_stop{false};
 HMODULE g_module = nullptr;
-sc::Settings g_settings;  // lus au chargement du plugin, en lecture seule ensuite
+sc::Settings g_settings;    // lus au chargement du plugin, en lecture seule ensuite
+sc::sound::Player g_sound;  // charge au chargement du plugin, joue depuis le fil du script
 
 void logf(vise_log_level_t lvl, const char* fmt, ...) {
     char line[kLogLine];
@@ -382,10 +384,7 @@ void VISE_CALL fiber(void*) {
     std::string retryId;
     long long met = 0;
     sc::Ms replyAt = 0, ignoreUntil = 0;
-    auto sound = [](const wchar_t* name) {
-        auto path = dataDir() + L"\\glass\\" + name + L".wav";
-        PlaySoundW(path.c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT | SND_NOSTOP);
-    };
+    auto sound = [](const char* name) { g_sound.play(name, nowMs()); };
     sc::Ref lastRef{};
     int lastClass = -1;
     sc::Seen lastSeen{};
@@ -411,7 +410,7 @@ void VISE_CALL fiber(void*) {
         uint32_t opened = 0;
         if (ui.t.phone_app_poll(ui.t.ctx, tile, &opened) == VISE_OK && opened == tile) {
             ++launches;
-            sound(L"open");
+            sound("open");
             ignoreUntil = now + kIgnoreAfterOpenMs;
             confirm.cancel();
             if (!app.open) app.toggle();
@@ -450,13 +449,13 @@ void VISE_CALL fiber(void*) {
 
         // navigation
         if (replyAt && now >= replyAt) {
-            sound(L"reply");
+            sound("reply");
             replyAt = 0;
         }
         if (app.open && now >= ignoreUntil) {
             app.tick(now);  // la confirmation de suppression expire
             if (allKeys & (kUp | kDown | kEnter | kBack | kLeft | kRight))
-                sound((allKeys & kEnter) ? L"select" : L"tick");
+                sound((allKeys & kEnter) ? "select" : "tick");
             if (allKeys & kLeft) app.press(sc::Key::Left, now);
             if (allKeys & kRight) app.press(sc::Key::Right, now);
             if (allKeys & kUp) app.press(sc::Key::Up, now);
@@ -486,7 +485,7 @@ void VISE_CALL fiber(void*) {
                     retryAfter = now + kPortraitRetryMs;
                 }
                 logf(VISE_LOG_INFO, "portrait %s", c.portrait.empty() ? "indisponible" : "OK");
-                sound(L"select");
+                sound("select");
                 msg = sc::trf("toast.added", app.at(unsigned(r)).name.c_str());
             } else
                 msg = r == -1 ? sc::tr("toast.duplicate") : sc::trf("toast.full", sc::App::kMax);
@@ -609,6 +608,8 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
                       : "fichier absent, francais",
          g_settings.volume, g_settings.mute ? ", muet" : "");
     for (const std::string& k : rejected) logf(VISE_LOG_WARN, "traduction refusee (%s) : francais conserve", k.c_str());
+    g_sound.load(dataDir() + L"\\glass", g_settings.volume, g_settings.mute,
+                 [](bool warning, const char* text) { logf(warning ? VISE_LOG_WARN : VISE_LOG_INFO, "%s", text); });
     g_stop = false;
     g_render = std::thread(renderLoop);
     g_host.register_hud(&onHud, nullptr, &g_hud);

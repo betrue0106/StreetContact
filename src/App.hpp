@@ -10,13 +10,13 @@ namespace sc {
 using AppMs = std::uint64_t;
 
 struct Contact {
-    std::string id;         // identifiant permanent (fichier JSON)
-    long long metAt = 0;    // secondes Unix
-    bool persisted = false; // charge depuis le disque : pas de reference Entity
-    Ref ref{};              // reference de session uniquement, jamais ecrite
+    std::string id;          // identifiant permanent (fichier JSON)
+    long long metAt = 0;     // secondes Unix
+    bool persisted = false;  // charge depuis le disque : pas de reference Entity
+    Ref ref{};               // reference de session uniquement, jamais ecrite
     Word model = 0;
-    unsigned look = 0;      // index du prenom / de l'avatar (0..11)
-    bool sent = false;      // message envoye
+    unsigned look = 0;  // index du prenom / de l'avatar (0..11)
+    bool sent = false;  // message envoye
     AppMs sentAt = 0;
     std::vector<Message> messages;  // conversation conservee telle quelle
     // identite conservee independamment du rendu (avatar pre-rendu = look)
@@ -29,9 +29,9 @@ enum class Key { None, Up, Down, Enter, Back };
 
 class App {
 public:
-    static constexpr unsigned kMax = 12;          // 12 prenoms/avatars prepares
-    static constexpr AppMs kReplyDelay = 2500;    // la reponse arrive 2,5 s apres l'envoi
-    static constexpr unsigned kVisible = 9;       // lignes visibles dans la liste
+    static constexpr unsigned kMax = 12;        // 12 prenoms/avatars prepares
+    static constexpr AppMs kReplyDelay = 2500;  // la reponse arrive 2,5 s apres l'envoi
+    static constexpr unsigned kVisible = 9;     // lignes visibles dans la liste
 
     bool readOnly = false;
     bool open = false;
@@ -44,10 +44,16 @@ public:
 
     // Ajout depuis une photo. Renvoie l'index, ou -1 (deja present) / -2 (plein).
     int add(const Ref& r, Word model, std::string id = {}, long long metAt = 0) {
-        for (unsigned i = 0; i < n_; ++i) if (!c_[i].persisted && c_[i].ref == r && c_[i].model == model) return -1;
+        for (unsigned i = 0; i < n_; ++i)
+            if (!c_[i].persisted && c_[i].ref == r && c_[i].model == model) return -1;
         if (readOnly) return -3;
         if (n_ == kMax) return -2;
-        Contact c; c.ref = r; c.model = model; c.look = freeLook(); c.id = std::move(id); c.metAt = metAt;
+        Contact c;
+        c.ref = r;
+        c.model = model;
+        c.look = freeLook();
+        c.id = std::move(id);
+        c.metAt = metAt;
         c_[n_] = c;
         ++rev_;
         return static_cast<int>(n_++);
@@ -61,7 +67,9 @@ public:
             if (c_[i].id == c.id) return false;
             lookTaken = lookTaken || c_[i].look == c.look;
         }
-        c_[n_] = c; c_[n_].persisted = true; c_[n_].ref = Ref{};
+        c_[n_] = c;
+        c_[n_].persisted = true;
+        c_[n_].ref = Ref{};
         if (lookTaken) c_[n_].look = freeLook();
         ++n_;
         return true;
@@ -69,11 +77,22 @@ public:
     // compteur incremente a chaque changement a enregistrer (ajout, envoi, suppression)
     unsigned revision() const { return rev_; }
     // vrai une fois apres un envoi : l'appelant ajoute les messages horodates
-    bool takeSend(unsigned& index) { if (!pendingSend_) return false; pendingSend_ = false; index = sel; return true; }
+    bool takeSend(unsigned& index) {
+        if (!pendingSend_) return false;
+        pendingSend_ = false;
+        index = sel;
+        return true;
+    }
     Contact& edit(unsigned i) { return c_[i]; }
     void touch() { ++rev_; }
 
-    void toggle() { open = !open; screen = Screen::List; button = 0; confirmDelete = false; clampSel(); }
+    void toggle() {
+        open = !open;
+        screen = Screen::List;
+        button = 0;
+        confirmDelete = false;
+        clampSel();
+    }
     void close() { open = false; }
 
     // Une touche ; renvoie true si l'application l'a utilisee.
@@ -81,29 +100,57 @@ public:
         if (!open || k == Key::None) return false;
         switch (screen) {
         case Screen::List:
-            if (k == Key::Back) { open = false; return true; }
+            if (k == Key::Back) {
+                open = false;
+                return true;
+            }
             if (!n_) return true;
             if (k == Key::Up && sel > 0) --sel;
             if (k == Key::Down && sel + 1 < n_) ++sel;
-            if (k == Key::Enter) { screen = Screen::Detail; button = 0; confirmDelete = false; }
+            if (k == Key::Enter) {
+                screen = Screen::Detail;
+                button = 0;
+                confirmDelete = false;
+            }
             fixScroll();
             return true;
         case Screen::Detail:
-            if (k == Key::Back) { screen = Screen::List; return true; }
+            if (k == Key::Back) {
+                screen = Screen::List;
+                return true;
+            }
             if (readOnly) {
                 if (k == Key::Enter && c_[sel].sent) screen = Screen::Thread;
                 return true;
             }
-            if (k == Key::Up || k == Key::Down) { button = k == Key::Up ? 0 : 1; confirmDelete = false; }
+            if (k == Key::Up || k == Key::Down) {
+                button = k == Key::Up ? 0 : 1;
+                confirmDelete = false;
+            }
             if (k == Key::Enter) {
-                if (button == 0) screen = Screen::Thread;
-                else if (!confirmDelete) confirmDelete = true;
-                else { remove(sel); screen = Screen::List; confirmDelete = false; ++rev_; }
+                if (button == 0)
+                    screen = Screen::Thread;
+                else if (!confirmDelete)
+                    confirmDelete = true;
+                else {
+                    remove(sel);
+                    screen = Screen::List;
+                    confirmDelete = false;
+                    ++rev_;
+                }
             }
             return true;
         case Screen::Thread:
-            if (k == Key::Back) { screen = Screen::Detail; return true; }
-            if (k == Key::Enter && !readOnly && !c_[sel].sent) { c_[sel].sent = true; c_[sel].sentAt = now; ++rev_; pendingSend_ = true; }
+            if (k == Key::Back) {
+                screen = Screen::Detail;
+                return true;
+            }
+            if (k == Key::Enter && !readOnly && !c_[sel].sent) {
+                c_[sel].sent = true;
+                c_[sel].sentAt = now;
+                ++rev_;
+                pendingSend_ = true;
+            }
             return true;
         }
         return true;
@@ -131,10 +178,13 @@ private:
         --n_;
         clampSel();
     }
-    void clampSel() { if (sel >= n_) sel = n_ ? n_ - 1 : 0; fixScroll(); }
+    void clampSel() {
+        if (sel >= n_) sel = n_ ? n_ - 1 : 0;
+        fixScroll();
+    }
     void fixScroll() {
         if (sel < scroll) scroll = sel;
         if (sel >= scroll + kVisible) scroll = sel - kVisible + 1;
     }
 };
-}
+}  // namespace sc

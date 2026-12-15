@@ -8,20 +8,20 @@
 #include <cstdint>
 namespace sc {
 namespace nid {
-constexpr std::uint64_t PlayerPed   = 0x6471F11FF69D8A77ull;  // PLAYER_PED_ID
+constexpr std::uint64_t PlayerPed = 0x6471F11FF69D8A77ull;    // PLAYER_PED_ID
 constexpr std::uint64_t PlayerIndex = 0x26A8372BB81C7A4Full;  // GET_PLAYER_INDEX
-constexpr std::uint64_t FreeAim     = 0xF47CF152597E83EEull;  // GET_ENTITY_PLAYER_IS_FREE_AIMING_AT (int, Any*)
-constexpr std::uint64_t Exists      = 0xD1F0E9882BD42914ull;  // DOES_ENTITY_EXIST
-constexpr std::uint64_t IsPed       = 0xD225B15A307E896Eull;  // IS_ENTITY_A_PED
-constexpr std::uint64_t IsDead      = 0x18AFB44582A4E077ull;  // IS_ENTITY_DEAD
-constexpr std::uint64_t IsHuman     = 0x566D8862467FF9E2ull;  // IS_PED_HUMAN
-constexpr std::uint64_t IsPlayer    = 0x73934974EDACB3CBull;  // IS_PED_A_PLAYER
-constexpr std::uint64_t IsMale      = 0x8B7745B99260A055ull;  // IS_PED_MALE
-constexpr std::uint64_t Model       = 0x6DEF2C9A2589560Cull;  // GET_ENTITY_MODEL
-constexpr std::uint64_t Coords      = 0x6C660BB25792A0F9ull;  // GET_ENTITY_COORDS (Entity, BOOL)
+constexpr std::uint64_t FreeAim = 0xF47CF152597E83EEull;      // GET_ENTITY_PLAYER_IS_FREE_AIMING_AT (int, Any*)
+constexpr std::uint64_t Exists = 0xD1F0E9882BD42914ull;       // DOES_ENTITY_EXIST
+constexpr std::uint64_t IsPed = 0xD225B15A307E896Eull;        // IS_ENTITY_A_PED
+constexpr std::uint64_t IsDead = 0x18AFB44582A4E077ull;       // IS_ENTITY_DEAD
+constexpr std::uint64_t IsHuman = 0x566D8862467FF9E2ull;      // IS_PED_HUMAN
+constexpr std::uint64_t IsPlayer = 0x73934974EDACB3CBull;     // IS_PED_A_PLAYER
+constexpr std::uint64_t IsMale = 0x8B7745B99260A055ull;       // IS_PED_MALE
+constexpr std::uint64_t Model = 0x6DEF2C9A2589560Cull;        // GET_ENTITY_MODEL
+constexpr std::uint64_t Coords = 0x6C660BB25792A0F9ull;       // GET_ENTITY_COORDS (Entity, BOOL)
 constexpr std::uint64_t LocalPhotos = 0x84E2FFF3873A9475ull;  // _GET_CURRENT_NUMBER_OF_LOCAL_PHOTOS
-constexpr std::uint64_t PhoneTask   = 0x7D0DA88AD501AD08ull;  // IS_PED_RUNNING_MOBILE_PHONE_TASK (Entity, BOOL)
-}
+constexpr std::uint64_t PhoneTask = 0x7D0DA88AD501AD08ull;    // IS_PED_RUNNING_MOBILE_PHONE_TASK (Entity, BOOL)
+}  // namespace nid
 using Inv = vise::game::NativeInvoker;
 inline vise::NativeHandle handleOf(const Ref& r) { return vise::NativeHandle{r.a, r.b}; }
 
@@ -49,7 +49,8 @@ inline Result aimRead(const Inv& inv) {
 inline int classify(const Inv& inv, const Ref& r, Seen& out) {
     const vise::NativeHandle e = handleOf(r);
     if (askBool(inv, nid::Exists, e) != 1 || askBool(inv, nid::IsPed, e) != 1) return 0;
-    if (askBool(inv, nid::IsHuman, e) != 1 || askBool(inv, nid::IsPlayer, e) != 0 || askBool(inv, nid::IsDead, e) != 0) return 0;
+    if (askBool(inv, nid::IsHuman, e) != 1 || askBool(inv, nid::IsPlayer, e) != 0 || askBool(inv, nid::IsDead, e) != 0)
+        return 0;
     const int male = askBool(inv, nid::IsMale, e);
     if (male < 0) return 0;
     const auto model = inv.try_call<std::uint64_t>(nid::Model, e);
@@ -86,4 +87,4 @@ struct PhotoWatch {
         return fresh;
     }
 };
-}
+}  // namespace sc

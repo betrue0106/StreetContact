@@ -5,13 +5,21 @@
 #include <regex>
 #include <sstream>
 #include <string>
-#define CHECK(x) do { if(!(x)){std::cerr<<"Failure line "<<__LINE__<<": " #x "\n";return 1;} }while(false)
+#define CHECK(x)                                                                                                       \
+    do {                                                                                                               \
+        if (!(x)) {                                                                                                    \
+            std::cerr << "Failure line " << __LINE__ << ": " #x "\n";                                                  \
+            return 1;                                                                                                  \
+        }                                                                                                              \
+    } while (false)
 #ifndef SC_SOURCE_DIR
 #define SC_SOURCE_DIR ".."
 #endif
 static std::string slurp(const std::string& rel) {
     std::ifstream f(std::string(SC_SOURCE_DIR) + "/" + rel, std::ios::binary);
-    std::stringstream s; s << f.rdbuf(); return s.str();
+    std::stringstream s;
+    s << f.rdbuf();
+    return s.str();
 }
 int main() {
     const std::string v = sc::kVersion;

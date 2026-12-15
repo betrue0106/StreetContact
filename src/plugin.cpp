@@ -34,17 +34,17 @@
 namespace {
 using sc::kVersion;
 // Delais (ms)
-constexpr sc::Ms kBridgeRetryMs = 2000;                          // pont d'affichage VISE absent
-constexpr sc::Ms kUploadRetryFirstMs = 100, kUploadRetryMaxMs = 2000;   // envoi d'image refuse
-constexpr unsigned kGameUiRetryMs = 1000;                        // interface du jeu pas encore prete
-constexpr sc::Ms kRenderWaitMs = 250;                            // reveil du fil de rendu sans demande
-constexpr sc::Ms kIgnoreAfterOpenMs = 280;                       // touches ignorees juste apres l'ouverture
-constexpr sc::Ms kIgnoreAfterPhoneMs = 300;                      // ... et quand le telephone change d'etat
-constexpr sc::Ms kAimEveryMs = 250;                              // lecture de la cible visee
-constexpr sc::Ms kPortraitRetryMs = 750;                         // photo pas encore ecrite par le jeu
-constexpr sc::Ms kRecentPersonMs = 2000;                         // personne cadree "recemment" pour la photo
+constexpr sc::Ms kBridgeRetryMs = 2000;                                // pont d'affichage VISE absent
+constexpr sc::Ms kUploadRetryFirstMs = 100, kUploadRetryMaxMs = 2000;  // envoi d'image refuse
+constexpr unsigned kGameUiRetryMs = 1000;                              // interface du jeu pas encore prete
+constexpr sc::Ms kRenderWaitMs = 250;                                  // reveil du fil de rendu sans demande
+constexpr sc::Ms kIgnoreAfterOpenMs = 280;                             // touches ignorees juste apres l'ouverture
+constexpr sc::Ms kIgnoreAfterPhoneMs = 300;                            // ... et quand le telephone change d'etat
+constexpr sc::Ms kAimEveryMs = 250;                                    // lecture de la cible visee
+constexpr sc::Ms kPortraitRetryMs = 750;                               // photo pas encore ecrite par le jeu
+constexpr sc::Ms kRecentPersonMs = 2000;                               // personne cadree "recemment" pour la photo
 constexpr float kToastSeconds = 4.f;
-constexpr unsigned kLoggedRenders = 3;                           // premiers rendus journalises
+constexpr unsigned kLoggedRenders = 3;  // premiers rendus journalises
 // Journal : une ligne fait au plus kLogLine-1 octets ; au-dela elle est tronquee et finit par "...".
 constexpr size_t kLogLine = 1024;
 vise::Host g_host;
@@ -54,14 +54,18 @@ HMODULE g_module = nullptr;
 
 void logf(vise_log_level_t lvl, const char* fmt, ...) {
     char line[kLogLine];
-    va_list ap; va_start(ap, fmt); const int n = std::vsnprintf(line, sizeof line, fmt, ap); va_end(ap);
+    va_list ap;
+    va_start(ap, fmt);
+    const int n = std::vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
     if (n < 0) return;
-    if (size_t(n) >= sizeof line) std::memcpy(line + sizeof line - 4, "...", 4);   // troncature visible
+    if (size_t(n) >= sizeof line) std::memcpy(line + sizeof line - 4, "...", 4);  // troncature visible
     g_host.log(lvl, std::string(sc::kLogTag) + line);
 }
 sc::Ms nowMs() {
-    return static_cast<sc::Ms>(std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count());
+    return static_cast<sc::Ms>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+            .count());
 }
 // ...\plugins\StreetContacts : calcule une seule fois (premier appel, apres que g_module est connu).
 // Chemin long accepte (jusqu'a 32 767 caracteres), espaces et accents compris (UTF-16 de bout en bout).
@@ -70,7 +74,10 @@ const std::wstring& dataDir() {
         std::wstring p(MAX_PATH, L'\0');
         for (;;) {
             const DWORD n = GetModuleFileNameW(g_module, p.data(), DWORD(p.size()));
-            if (n < p.size() || p.size() >= 32768) { p.resize(n); break; }
+            if (n < p.size() || p.size() >= 32768) {
+                p.resize(n);
+                break;
+            }
             p.resize(p.size() * 2);
         }
         const size_t cut = p.find_last_of(L"\\/");
@@ -78,11 +85,13 @@ const std::wstring& dataDir() {
     }();
     return dir;
 }
-template <class Fn> Fn coreFn(const char* name) {
+template <class Fn>
+Fn coreFn(const char* name) {
     const HMODULE core = GetModuleHandleW(L"vise_core.dll");
     return core ? reinterpret_cast<Fn>(reinterpret_cast<void*>(GetProcAddress(core, name))) : nullptr;
 }
-#define SC_HAS(table, field) ((table).size >= offsetof(std::remove_reference_t<decltype(table)>, field) + sizeof((table).field) && (table).field)
+#define SC_HAS(table, field)                                                                                           \
+    ((table).size >= offsetof(std::remove_reference_t<decltype(table)>, field) + sizeof((table).field) && (table).field)
 
 // ---------------- clavier (thread fenetre : aucune native ici) ----------------
 enum : unsigned { kF2 = 1, kUp = 2, kDown = 4, kEnter = 8, kBack = 16 };
@@ -91,12 +100,23 @@ void VISE_CALL onKey(void*, uint32_t vk, int32_t down, uint32_t mods) {
     if (!down || (mods & (VISE_KEY_MOD_REPEAT | VISE_KEY_MOD_ALT | VISE_KEY_MOD_CTRL))) return;
     unsigned bit = 0;
     switch (vk) {
-    case VK_F2: bit = kF2; break;
-    case VK_UP: bit = kUp; break;
-    case VK_DOWN: bit = kDown; break;
-    case VK_RETURN: bit = kEnter; break;
-    case VK_BACK: bit = kBack; break;
-    default: return;
+    case VK_F2:
+        bit = kF2;
+        break;
+    case VK_UP:
+        bit = kUp;
+        break;
+    case VK_DOWN:
+        bit = kDown;
+        break;
+    case VK_RETURN:
+        bit = kEnter;
+        break;
+    case VK_BACK:
+        bit = kBack;
+        break;
+    default:
+        return;
     }
     g_keys.fetch_or(bit);
 }
@@ -110,43 +130,71 @@ struct Frame {
 };
 std::mutex g_mx;
 std::condition_variable g_cv;
-sc::ViewState g_want;              // etat demande par le fil du jeu
+sc::ViewState g_want;  // etat demande par le fil du jeu
 bool g_wantSet = false;
-unsigned g_wantOpenGen = 0;        // +1 a chaque ouverture de l'application (sous g_mx)
-std::atomic<int> g_vw{0}, g_vh{0}; // taille de l'image (fournie par le rappel HUD)
-Frame g_frame;                     // dernier rendu pret
-bool g_visible = false;            // application affichee (sous g_mx, decide en meme temps que g_want)
+unsigned g_wantOpenGen = 0;         // +1 a chaque ouverture de l'application (sous g_mx)
+std::atomic<int> g_vw{0}, g_vh{0};  // taille de l'image (fournie par le rappel HUD)
+Frame g_frame;                      // dernier rendu pret
+bool g_visible = false;             // application affichee (sous g_mx, decide en meme temps que g_want)
 std::thread g_render;
 std::atomic<bool> g_assetsOk{false}, g_assetsFailed{false};
 
 void renderLoop() {
     const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    sc::Assets assets;   // rendu procedural : seul GDI+ doit demarrer (les portraits sont facultatifs)
+    sc::Assets assets;  // rendu procedural : seul GDI+ doit demarrer (les portraits sont facultatifs)
     int gdiStatus = 0;
-    if (assets.load(dataDir(), gdiStatus)) { g_assetsOk = true; logf(VISE_LOG_INFO, "rendu Glass initialise"); }
-    else { g_assetsFailed = true; logf(VISE_LOG_ERROR, "GDI+ n'a pas demarre (statut %d) : application invisible", gdiStatus); }
-    sc::ViewState done; sc::Placement donePlace; bool any = false; unsigned serial = 0;
+    if (assets.load(dataDir(), gdiStatus)) {
+        g_assetsOk = true;
+        logf(VISE_LOG_INFO, "rendu Glass initialise");
+    } else {
+        g_assetsFailed = true;
+        logf(VISE_LOG_ERROR, "GDI+ n'a pas demarre (statut %d) : application invisible", gdiStatus);
+    }
+    sc::ViewState done;
+    sc::Placement donePlace;
+    bool any = false;
+    unsigned serial = 0;
     while (!g_stop && g_assetsOk) {
-        sc::ViewState want; sc::Placement place; unsigned gen = 0;
+        sc::ViewState want;
+        sc::Placement place;
+        unsigned gen = 0;
         {
             std::unique_lock<std::mutex> lk(g_mx);
             g_cv.wait_for(lk, std::chrono::milliseconds(kRenderWaitMs), [&] {
-                return g_stop.load() || (g_wantSet && g_vw > 0 && (!any || g_want != done || !(sc::placeFor(g_vw, g_vh) == donePlace)));
+                return g_stop.load() ||
+                       (g_wantSet && g_vw > 0 && (!any || g_want != done || !(sc::placeFor(g_vw, g_vh) == donePlace)));
             });
             if (g_stop) break;
             if (!g_wantSet || g_vw <= 0) continue;
-            want = g_want; gen = g_wantOpenGen; place = sc::placeFor(g_vw, g_vh);
+            want = g_want;
+            gen = g_wantOpenGen;
+            place = sc::placeFor(g_vw, g_vh);
             if (any && want == done && place == donePlace) continue;
         }
-        if (!place.ok() || !want.open) { done = want; donePlace = place; any = true; continue; }
+        if (!place.ok() || !want.open) {
+            done = want;
+            donePlace = place;
+            any = true;
+            continue;
+        }
         const auto t0 = std::chrono::steady_clock::now();
         Frame f;
-        if (!sc::glass::render(assets,want,f.rgba)) continue;
-        f.state = want; f.place = place; f.serial = ++serial; f.openGen = gen;
-        const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-        if (serial <= kLoggedRenders) logf(VISE_LOG_INFO, "rendu #%u : %dx%d en %lld ms", serial, place.cw, place.ch, ms);
-        { std::lock_guard<std::mutex> lk(g_mx); g_frame = std::move(f); }
-        done = want; donePlace = place; any = true;
+        if (!sc::glass::render(assets, want, f.rgba)) continue;
+        f.state = want;
+        f.place = place;
+        f.serial = ++serial;
+        f.openGen = gen;
+        const long long ms =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        if (serial <= kLoggedRenders)
+            logf(VISE_LOG_INFO, "rendu #%u : %dx%d en %lld ms", serial, place.cw, place.ch, ms);
+        {
+            std::lock_guard<std::mutex> lk(g_mx);
+            g_frame = std::move(f);
+        }
+        done = want;
+        donePlace = place;
+        any = true;
     }
     if (SUCCEEDED(co)) CoUninitialize();
 }
@@ -154,18 +202,26 @@ void renderLoop() {
 // ---------------- affichage (fil de rendu de l'overlay VISE) ----------------
 vise_luau_ui_bridge_v1 g_bridge{};
 bool g_bridgeOk = false;
-sc::Retry g_bridgeRetry{kBridgeRetryMs, kBridgeRetryMs};   // pont absent : nouvel essai toutes les 2 s
-uint32_t g_canvas = 0; int g_canvasW = 0, g_canvasH = 0;
-unsigned g_uploaded = 0;                                    // dernier rendu reellement envoye au canvas
+sc::Retry g_bridgeRetry{kBridgeRetryMs, kBridgeRetryMs};  // pont absent : nouvel essai toutes les 2 s
+uint32_t g_canvas = 0;
+int g_canvasW = 0, g_canvasH = 0;
+unsigned g_uploaded = 0;  // dernier rendu reellement envoye au canvas
 sc::Retry g_uploadRetry{kUploadRetryFirstMs, kUploadRetryMaxMs};
-sc::ViewState g_shownState; sc::Placement g_shownPlace; unsigned g_shownGen = 0;
-bool g_hudVisible = false; unsigned g_hudOpenGen = 0;   // copie de g_visible / g_wantOpenGen lue d'un bloc
+sc::ViewState g_shownState;
+sc::Placement g_shownPlace;
+unsigned g_shownGen = 0;
+bool g_hudVisible = false;
+unsigned g_hudOpenGen = 0;  // copie de g_visible / g_wantOpenGen lue d'un bloc
 bool g_drawLogged = false;
 
 void VISE_CALL onHud(void*, const vise_draw_api_v1* draw) {
     if (!draw) return;
     const int vw = int(draw->viewport_width), vh = int(draw->viewport_height);
-    if (vw != g_vw || vh != g_vh) { g_vw = vw; g_vh = vh; g_cv.notify_one(); }
+    if (vw != g_vw || vh != g_vh) {
+        g_vw = vw;
+        g_vh = vh;
+        g_cv.notify_one();
+    }
     const sc::Ms now = nowMs();
     if (!g_bridgeOk && g_bridgeRetry.due(now)) {
         using GetBridge = int(VISE_CALL*)(void*, uint32_t);
@@ -175,36 +231,46 @@ void VISE_CALL onHud(void*, const vise_draw_api_v1* draw) {
         g_bridgeOk = get && get(&g_bridge, sizeof(g_bridge)) && SC_HAS(g_bridge, create_canvas) &&
                      SC_HAS(g_bridge, update_canvas) && SC_HAS(g_bridge, draw_canvas);
         if (g_bridgeOk) {
-            logf(VISE_LOG_INFO, "pont d'affichage VISE : OK (taille %u, essai %u)", g_bridge.size, g_bridgeRetry.failures() + 1);
+            logf(VISE_LOG_INFO, "pont d'affichage VISE : OK (taille %u, essai %u)", g_bridge.size,
+                 g_bridgeRetry.failures() + 1);
             g_bridgeRetry.ok();
         } else {
-            if (g_bridgeRetry.failures() == 0)   // un seul message, pas un par essai
-                logf(VISE_LOG_WARN, "pont d'affichage VISE indisponible, nouvel essai toutes les %u s", unsigned(kBridgeRetryMs / 1000));
+            if (g_bridgeRetry.failures() == 0)  // un seul message, pas un par essai
+                logf(VISE_LOG_WARN, "pont d'affichage VISE indisponible, nouvel essai toutes les %u s",
+                     unsigned(kBridgeRetryMs / 1000));
             g_bridgeRetry.fail(now);
         }
     }
     if (!g_bridgeOk) return;
-    {   // etat partage lu d'un bloc sous g_mx ; verrou deja pris : on garde la copie precedente
+    {  // etat partage lu d'un bloc sous g_mx ; verrou deja pris : on garde la copie precedente
         std::unique_lock<std::mutex> lk(g_mx, std::try_to_lock);
-        if (lk.owns_lock()) { g_hudVisible = g_visible; g_hudOpenGen = g_wantOpenGen; }
+        if (lk.owns_lock()) {
+            g_hudVisible = g_visible;
+            g_hudOpenGen = g_wantOpenGen;
+        }
         // g_frame est toujours une image complete (rendue a part puis echangee sous g_mx) : pas de dechirure.
         if (lk.owns_lock() && g_frame.serial != g_uploaded && !g_frame.rgba.empty() && g_uploadRetry.due(now)) {
             const sc::Placement& p = g_frame.place;
             if (!g_canvas || g_canvasW != p.cw || g_canvasH != p.ch) {
                 if (g_canvas && SC_HAS(g_bridge, destroy_canvas)) g_bridge.destroy_canvas(g_bridge.ctx, g_canvas);
                 g_canvas = g_bridge.create_canvas(g_bridge.ctx, uint32_t(p.cw), uint32_t(p.ch));
-                g_canvasW = g_canvas ? p.cw : 0; g_canvasH = g_canvas ? p.ch : 0;
+                g_canvasW = g_canvas ? p.cw : 0;
+                g_canvasH = g_canvas ? p.ch : 0;
                 if (g_canvas || g_uploadRetry.failures() == 0)
                     logf(g_canvas ? VISE_LOG_INFO : VISE_LOG_ERROR, "canvas %dx%d : id=%u", p.cw, p.ch, g_canvas);
             }
-            if (g_canvas && g_bridge.update_canvas(g_bridge.ctx, g_canvas, g_frame.rgba.data(), g_frame.rgba.size(), uint32_t(p.cw) * 4u)) {
-                g_shownState = g_frame.state; g_shownPlace = p; g_shownGen = g_frame.openGen;
-                g_uploaded = g_frame.serial;   // marque envoye seulement apres reussite
-                if (g_uploadRetry.failures()) logf(VISE_LOG_INFO, "envoi de l'image retabli apres %u echec(s)", g_uploadRetry.failures());
+            if (g_canvas && g_bridge.update_canvas(g_bridge.ctx, g_canvas, g_frame.rgba.data(), g_frame.rgba.size(),
+                                                   uint32_t(p.cw) * 4u)) {
+                g_shownState = g_frame.state;
+                g_shownPlace = p;
+                g_shownGen = g_frame.openGen;
+                g_uploaded = g_frame.serial;  // marque envoye seulement apres reussite
+                if (g_uploadRetry.failures())
+                    logf(VISE_LOG_INFO, "envoi de l'image retabli apres %u echec(s)", g_uploadRetry.failures());
                 g_uploadRetry.ok();
             } else {
                 if (g_uploadRetry.failures() == 0) logf(VISE_LOG_WARN, "envoi de l'image refuse : nouvel essai");
-                g_uploadRetry.fail(now);   // 100 ms, 200, 400... jusqu'a 2 s
+                g_uploadRetry.fail(now);  // 100 ms, 200, 400... jusqu'a 2 s
             }
         }
     }
@@ -234,8 +300,9 @@ struct GameUi {
     void toast(const char* body) {
         uint32_t id = 0;
         const vise_status_t s = SC_HAS(t, notice_show)
-            ? t.notice_show(t.ctx, VISE_GAMEUI_NOTICE_TOAST, "StreetContacts", body, 0, kToastSeconds, nullptr, 0, &id)
-            : VISE_ERR_UNAVAILABLE;
+                                    ? t.notice_show(t.ctx, VISE_GAMEUI_NOTICE_TOAST, "StreetContacts", body, 0,
+                                                    kToastSeconds, nullptr, 0, &id)
+                                    : VISE_ERR_UNAVAILABLE;
         logf(VISE_LOG_INFO, "notification \"%s\" (%s)", body, s == VISE_OK ? "affichee" : "refusee");
     }
     bool phoneOpen() {
@@ -248,10 +315,11 @@ void publish(const sc::App& app, sc::Ms now, bool visible) {
     const sc::ViewState v = sc::snapshotOf(app, now);
     {
         std::lock_guard<std::mutex> lk(g_mx);
-        g_visible = visible;   // decision et mise a jour sous le meme verrou
+        g_visible = visible;  // decision et mise a jour sous le meme verrou
         if (g_wantSet && g_want == v) return;
         if (v.open && (!g_wantSet || !g_want.open)) ++g_wantOpenGen;
-        g_want = v; g_wantSet = true;
+        g_want = v;
+        g_wantSet = true;
     }
     g_cv.notify_one();
 }
@@ -264,14 +332,16 @@ void VISE_CALL fiber(void*) {
         g_host.script_wait(kGameUiRetryMs);
     }
     if (g_stop) return;
-    logf(VISE_LOG_INFO, "StreetContacts %s : interface du jeu disponible, natives %s", kVersion, inv.ready() ? "OK" : "INDISPONIBLES");
+    logf(VISE_LOG_INFO, "StreetContacts %s : interface du jeu disponible, natives %s", kVersion,
+         inv.ready() ? "OK" : "INDISPONIBLES");
 
     // contacts
     sc::App app;
     sc::store::Store store(dataDir() + L"\\contacts.json");
     {
         const sc::OpenReport r = sc::openStore(store, app);
-        static const char* const what[] = {"aucun fichier", "lu", "RESTAURE depuis .bak", "ILLISIBLE", "VERSION PLUS RECENTE"};
+        static const char* const what[] = {"aucun fichier", "lu", "RESTAURE depuis .bak", "ILLISIBLE",
+                                           "VERSION PLUS RECENTE"};
         logf(VISE_LOG_INFO, "contacts.json : %s, %u/%u contact(s) repris%s", what[int(r.result)], r.loaded, r.inFile,
              r.locked ? " | LECTURE SEULE" : "");
     }
@@ -281,30 +351,40 @@ void VISE_CALL fiber(void*) {
     // tuile du telephone
     uint64_t icon = 0;
     const vise_status_t ps = ui.t.picture_load(ui.t.ctx, "streetcontacts/icon.png", "streetcontacts_icon", &icon);
-    if (ps != VISE_OK || !icon) { logf(VISE_LOG_ERROR, "icone non chargee (statut %d) : pas de tuile", int(ps)); return; }
+    if (ps != VISE_OK || !icon) {
+        logf(VISE_LOG_ERROR, "icone non chargee (statut %d) : pas de tuile", int(ps));
+        return;
+    }
     uint32_t tile = 0;
     const vise_status_t as = ui.t.phone_app_add(ui.t.ctx, "streetcontacts", "StreetContacts", icon, &tile);
-    if (!tile || (as != VISE_OK && as != VISE_ERR_UNAVAILABLE)) { logf(VISE_LOG_ERROR, "tuile refusee (statut %d)", int(as)); return; }
-    logf(VISE_LOG_INFO, "tuile enregistree id=0x%08X (%s)", tile, as == VISE_OK ? "posee" : "en attente de l'ouverture du telephone");
+    if (!tile || (as != VISE_OK && as != VISE_ERR_UNAVAILABLE)) {
+        logf(VISE_LOG_ERROR, "tuile refusee (statut %d)", int(as));
+        return;
+    }
+    logf(VISE_LOG_INFO, "tuile enregistree id=0x%08X (%s)", tile,
+         as == VISE_OK ? "posee" : "en attente de l'ouverture du telephone");
 
     sc::PhotoWatch photo;
     sc::Every aimEvery{kAimEveryMs};
     sc::RecentPerson recent;
     sc::Confirm confirm;
     sc::Meet meet;
-    uint64_t shutter=0, retryTime=0, retryAfter=0; std::string retryId;
-    long long met=0;
-    sc::Ms replyAt=0,ignoreUntil=0;
-    auto sound=[](const wchar_t* name){
-        auto path=dataDir()+L"\\glass\\"+name+L".wav";
-        PlaySoundW(path.c_str(),nullptr,SND_FILENAME|SND_ASYNC|SND_NODEFAULT|SND_NOSTOP);
+    uint64_t shutter = 0, retryTime = 0, retryAfter = 0;
+    std::string retryId;
+    long long met = 0;
+    sc::Ms replyAt = 0, ignoreUntil = 0;
+    auto sound = [](const wchar_t* name) {
+        auto path = dataDir() + L"\\glass\\" + name + L".wav";
+        PlaySoundW(path.c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT | SND_NOSTOP);
     };
-    sc::Ref lastRef{}; int lastClass = -1; sc::Seen lastSeen{};
+    sc::Ref lastRef{};
+    int lastClass = -1;
+    sc::Seen lastSeen{};
     bool prevPhone = false;
     unsigned launches = 0;
     sc::Pad pad;
-    bool holdBlock = false;          // apres fermeture : on coupe encore tant qu'un bouton est tenu
-    int padMode = -2;                // journal : -1 actions du jeu, 1 XInput
+    bool holdBlock = false;  // apres fermeture : on coupe encore tant qu'un bouton est tenu
+    int padMode = -2;        // journal : -1 actions du jeu, 1 XInput
 
     while (!g_stop) {
         const sc::Ms now = nowMs();
@@ -312,16 +392,24 @@ void VISE_CALL fiber(void*) {
         const bool phone = ui.phoneOpen();
         if (phone != prevPhone) {
             prevPhone = phone;
-            if (app.open) { ignoreUntil = now + kIgnoreAfterPhoneMs; logf(VISE_LOG_INFO, "telephone %s, application toujours ouverte", phone ? "ouvert" : "range"); }
+            if (app.open) {
+                ignoreUntil = now + kIgnoreAfterPhoneMs;
+                logf(VISE_LOG_INFO, "telephone %s, application toujours ouverte", phone ? "ouvert" : "range");
+            }
         }
 
         // ouverture depuis la tuile
         uint32_t opened = 0;
         if (ui.t.phone_app_poll(ui.t.ctx, tile, &opened) == VISE_OK && opened == tile) {
-            ++launches; sound(L"open");ignoreUntil=now+kIgnoreAfterOpenMs;
+            ++launches;
+            sound(L"open");
+            ignoreUntil = now + kIgnoreAfterOpenMs;
             confirm.cancel();
             if (!app.open) app.toggle();
-            { const int x = pad.readXInput(); pad.sync(x >= 0 ? unsigned(x) : sc::Pad::readGame(inv)); }
+            {
+                const int x = pad.readXInput();
+                pad.sync(x >= 0 ? unsigned(x) : sc::Pad::readGame(inv));
+            }
             logf(VISE_LOG_INFO, "ouverture #%u (telephone ouvert=%d, images %s)", launches, phone ? 1 : 0,
                  g_assetsOk ? "OK" : (g_assetsFailed ? "MANQUANTES" : "en chargement"));
         }
@@ -332,7 +420,11 @@ void VISE_CALL fiber(void*) {
             const int x = pad.readXInput();
             const unsigned held = x >= 0 ? unsigned(x) : sc::Pad::readGame(inv);
             const int mode = x >= 0 ? 1 : -1;
-            if (mode != padMode) { padMode = mode; logf(VISE_LOG_INFO, "manette : %s", mode > 0 ? "XInput (le telephone du jeu est aussi coupe)" : "actions du jeu"); }
+            if (mode != padMode) {
+                padMode = mode;
+                logf(VISE_LOG_INFO, "manette : %s",
+                     mode > 0 ? "XInput (le telephone du jeu est aussi coupe)" : "actions du jeu");
+            }
             sc::Pad::block(inv, x >= 0);
             const unsigned e = pad.edges(held);
             if (app.open) {
@@ -346,13 +438,19 @@ void VISE_CALL fiber(void*) {
         const unsigned allKeys = keys | padKeys;
 
         // navigation
-        if(replyAt && now>=replyAt){sound(L"reply");replyAt=0;}
-        if (app.open && now>=ignoreUntil) {
-            if(allKeys&(kUp|kDown|kEnter|kBack))sound((allKeys&kEnter)?L"select":L"tick");
+        if (replyAt && now >= replyAt) {
+            sound(L"reply");
+            replyAt = 0;
+        }
+        if (app.open && now >= ignoreUntil) {
+            if (allKeys & (kUp | kDown | kEnter | kBack)) sound((allKeys & kEnter) ? L"select" : L"tick");
             if (allKeys & kUp) app.press(sc::Key::Up, now);
             if (allKeys & kDown) app.press(sc::Key::Down, now);
             if (allKeys & kEnter) app.press(sc::Key::Enter, now);
-            if (allKeys & kBack) { app.press(sc::Key::Back, now); if (!app.open) holdBlock = true; }
+            if (allKeys & kBack) {
+                app.press(sc::Key::Back, now);
+                if (!app.open) holdBlock = true;
+            }
         }
 
         // F2 apres une photo valide
@@ -361,61 +459,107 @@ void VISE_CALL fiber(void*) {
             confirm.take(now, who);
             const int r = app.add(who.ref, who.model, sc::newId(), met);
             char msg[96];
-            if (r >= 0) { sc::nameNew(app, unsigned(r));
-                auto& c=app.edit(unsigned(r));c.meet=meet;
-                if(sc::copyPhoto(dataDir(),shutter,c.id))c.portrait=c.id+".jpg";
-                else {retryId=c.id;retryTime=shutter;retryAfter=now+kPortraitRetryMs;}
-                logf(VISE_LOG_INFO,"portrait %s",c.portrait.empty()?"indisponible":"OK");
-                sound(L"select"); std::snprintf(msg, sizeof msg, "%s ajoutée à tes contacts", app.at(unsigned(r)).name.c_str()); }
-            else std::snprintf(msg, sizeof msg, "%s", r == -1 ? "Déjà dans tes contacts" : "Contacts pleins (12)");
+            if (r >= 0) {
+                sc::nameNew(app, unsigned(r));
+                auto& c = app.edit(unsigned(r));
+                c.meet = meet;
+                if (sc::copyPhoto(dataDir(), shutter, c.id))
+                    c.portrait = c.id + ".jpg";
+                else {
+                    retryId = c.id;
+                    retryTime = shutter;
+                    retryAfter = now + kPortraitRetryMs;
+                }
+                logf(VISE_LOG_INFO, "portrait %s", c.portrait.empty() ? "indisponible" : "OK");
+                sound(L"select");
+                std::snprintf(msg, sizeof msg, "%s ajoutée à tes contacts", app.at(unsigned(r)).name.c_str());
+            } else
+                std::snprintf(msg, sizeof msg, "%s", r == -1 ? "Déjà dans tes contacts" : "Contacts pleins (12)");
             ui.toast(msg);
             logf(VISE_LOG_INFO, "contact %d | modele=%016llX", r, static_cast<unsigned long long>(who.model));
         }
 
         // enregistrement
-        if(!retryId.empty()&&now>=retryAfter){
-            for(unsigned i=0;i<app.count();i++){
-                auto& c=app.edit(i);
-                if(c.id==retryId&&c.portrait.empty()&&sc::copyPhoto(dataDir(),retryTime,c.id)){
-                    c.portrait=c.id+".jpg";app.touch();logf(VISE_LOG_INFO,"portrait recupere");
+        if (!retryId.empty() && now >= retryAfter) {
+            for (unsigned i = 0; i < app.count(); i++) {
+                auto& c = app.edit(i);
+                if (c.id == retryId && c.portrait.empty() && sc::copyPhoto(dataDir(), retryTime, c.id)) {
+                    c.portrait = c.id + ".jpg";
+                    app.touch();
+                    logf(VISE_LOG_INFO, "portrait recupere");
                 }
             }
             retryId.clear();
         }
         unsigned sentIndex = 0;
-        if (app.takeSend(sentIndex)) {sc::recordSend(app, sentIndex, sc::unixNow());replyAt=now+sc::App::kReplyDelay;}
+        if (app.takeSend(sentIndex)) {
+            sc::recordSend(app, sentIndex, sc::unixNow());
+            replyAt = now + sc::App::kReplyDelay;
+        }
         switch (saver.step(now, app, store)) {
-        case sc::Saver::Step::Saved: if (saveFailed) ui.toast("Sauvegarde des contacts rétablie"); saveFailed = false; break;
+        case sc::Saver::Step::Saved:
+            if (saveFailed) ui.toast("Sauvegarde des contacts rétablie");
+            saveFailed = false;
+            break;
         case sc::Saver::Step::Failed:
             if (!saveFailed) ui.toast("Contacts non sauvegardés, nouvel essai automatique");
-            saveFailed = true; logf(VISE_LOG_WARN, "echec d'enregistrement de contacts.json"); break;
-        case sc::Saver::Step::Locked: if (!lockedLogged) { logf(VISE_LOG_WARN, "changement non enregistre : lecture seule"); lockedLogged = true; } break;
-        default: break;
+            saveFailed = true;
+            logf(VISE_LOG_WARN, "echec d'enregistrement de contacts.json");
+            break;
+        case sc::Saver::Step::Locked:
+            if (!lockedLogged) {
+                logf(VISE_LOG_WARN, "changement non enregistre : lecture seule");
+                lockedLogged = true;
+            }
+            break;
+        default:
+            break;
         }
 
         // photo (lecture seule)
         const bool newPhoto = photo.tick(inv, now);
         if (!newPhoto && photo.phoneOut() && aimEvery.due(now)) {
             if (const auto ref = sc::aimRead(inv)) {
-                if (lastClass < 0 || !(*ref == lastRef)) { lastRef = *ref; lastClass = sc::classify(inv, *ref, lastSeen); }
+                if (lastClass < 0 || !(*ref == lastRef)) {
+                    lastRef = *ref;
+                    lastClass = sc::classify(inv, *ref, lastSeen);
+                }
                 if (lastClass == 1) recent.see(lastSeen, now);
             }
         }
-        if (!photo.phoneOut() && !newPhoto) { recent.clear(); lastClass = -1; }
+        if (!photo.phoneOut() && !newPhoto) {
+            recent.clear();
+            lastClass = -1;
+        }
         if (newPhoto) {
             confirm.cancel();
-            sc::Seen who{}; sc::Ms age = 0;
+            sc::Seen who{};
+            sc::Ms age = 0;
             const sc::Ms held = recent.held();
             double dist = -1.0;
             bool ok = recent.recent(now, kRecentPersonMs, who, age) && who.female;
-            if (ok) { dist = sc::distanceTo(inv, who.ref); ok = sc::isPortrait(dist, held); }
-            recent.clear(); if (ok && !app.readOnly && !app.open) {
-                shutter=sc::wall();met=sc::unixNow();meet={};
-                if(auto pos=inv.try_call<vise::Vec3>(sc::nid::Coords,sc::handleOf(who.ref),false);pos&&sc::finite3(*pos)){
-                    meet.hasPos=true;meet.x=pos->x;meet.y=pos->y;meet.z=pos->z;
-                    char loc[96];std::snprintf(loc,sizeof loc,"Position   X %.0f   ·   Y %.0f",meet.x,meet.y);meet.place=loc;
+            if (ok) {
+                dist = sc::distanceTo(inv, who.ref);
+                ok = sc::isPortrait(dist, held);
+            }
+            recent.clear();
+            if (ok && !app.readOnly && !app.open) {
+                shutter = sc::wall();
+                met = sc::unixNow();
+                meet = {};
+                if (auto pos = inv.try_call<vise::Vec3>(sc::nid::Coords, sc::handleOf(who.ref), false);
+                    pos && sc::finite3(*pos)) {
+                    meet.hasPos = true;
+                    meet.x = pos->x;
+                    meet.y = pos->y;
+                    meet.z = pos->z;
+                    char loc[96];
+                    std::snprintf(loc, sizeof loc, "Position   X %.0f   ·   Y %.0f", meet.x, meet.y);
+                    meet.place = loc;
                 }
-                confirm.arm(who, now); ui.toast("Passante cadrée : F2 pour l'enregistrer"); }
+                confirm.arm(who, now);
+                ui.toast("Passante cadrée : F2 pour l'enregistrer");
+            }
             logf(VISE_LOG_INFO, "photo femme=%d dist=%.2f tenue=%llu ms -> %s", who.female ? 1 : 0, dist,
                  static_cast<unsigned long long>(held), ok ? "confirmation proposee" : "ignoree");
         }
@@ -425,7 +569,7 @@ void VISE_CALL fiber(void*) {
     }
     if (ui.t.phone_app_remove) ui.t.phone_app_remove(ui.t.ctx, tile);
 }
-}
+}  // namespace
 
 VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     g_host = vise::Host(host);
@@ -434,7 +578,8 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                        reinterpret_cast<LPCWSTR>(&onKey), &g_module);
     if (!g_host.has_fibers() || !g_host.has_overlay_draw() || !g_host.has_keyboard()) {
-        g_host.log(VISE_LOG_ERROR, std::string(sc::kLogTag) + "VISE sans fibres, overlay ou clavier : StreetContacts desactive");
+        g_host.log(VISE_LOG_ERROR,
+                   std::string(sc::kLogTag) + "VISE sans fibres, overlay ou clavier : StreetContacts desactive");
         return VISE_OK;
     }
     g_stop = false;
@@ -449,7 +594,10 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
 VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     vise::Host h(host);
     g_stop = true;
-    { std::lock_guard<std::mutex> lk(g_mx); g_visible = false; }
+    {
+        std::lock_guard<std::mutex> lk(g_mx);
+        g_visible = false;
+    }
     g_cv.notify_all();
     if (vise_handle_valid(g_key)) h.unregister_key(g_key);
     if (vise_handle_valid(g_hud)) h.unregister_hud(g_hud);

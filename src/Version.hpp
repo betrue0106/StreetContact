@@ -4,4 +4,4 @@
 namespace sc {
 inline constexpr const char* kVersion = "5.3.0";
 inline constexpr const char* kLogTag = "[StreetContacts] ";
-}
+}  // namespace sc

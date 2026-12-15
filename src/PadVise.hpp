@@ -9,16 +9,16 @@
 #include <cstdint>
 namespace sc {
 namespace padid {
-constexpr std::uint64_t Disable = 0xF863094301664992ull;   // PAD::DISABLE_CONTROL_ACTION (i32, u32, b)
-constexpr std::uint64_t Pressed = 0x6A8DA5B50C5DE432ull;   // PAD::IS_CONTROL_PRESSED (i32, u32) -> b
-}
+constexpr std::uint64_t Disable = 0xF863094301664992ull;  // PAD::DISABLE_CONTROL_ACTION (i32, u32, b)
+constexpr std::uint64_t Pressed = 0x6A8DA5B50C5DE432ull;  // PAD::IS_CONTROL_PRESSED (i32, u32) -> b
+}  // namespace padid
 // Actions lues par le menu de VISE : familles GAME_MENU_*, SCRIPT_PAD_*, FRONTEND_*.
-inline constexpr std::uint32_t kReadUp[3]     = {0x911CB09E, 0x0DC15ADD, 0x6319DB71};
-inline constexpr std::uint32_t kReadDown[3]   = {0x4403F97F, 0xB1DA5574, 0x05CA7C52};
+inline constexpr std::uint32_t kReadUp[3] = {0x911CB09E, 0x0DC15ADD, 0x6319DB71};
+inline constexpr std::uint32_t kReadDown[3] = {0x4403F97F, 0xB1DA5574, 0x05CA7C52};
 inline constexpr std::uint32_t kReadAccept[3] = {0x43DBF61F, 0x37933367, 0xC7B5340A};
-inline constexpr std::uint32_t kReadBack[3]   = {0x308588E6, 0x22A3B800, 0x156F7119};
-inline constexpr std::uint32_t kReadLeft[3]   = {0xAD7FCC5B, 0x1AF81D9E, 0xA65EBAB4};
-inline constexpr std::uint32_t kReadRight[3]  = {0x65F9EC5B, 0x82A9B758, 0xDEB34313};
+inline constexpr std::uint32_t kReadBack[3] = {0x308588E6, 0x22A3B800, 0x156F7119};
+inline constexpr std::uint32_t kReadLeft[3] = {0xAD7FCC5B, 0x1AF81D9E, 0xA65EBAB4};
+inline constexpr std::uint32_t kReadRight[3] = {0x65F9EC5B, 0x82A9B758, 0xDEB34313};
 // Actions de jeu coupees par le menu de VISE (telephone, saut, tir, visee, deplacement...).
 inline constexpr std::uint32_t kGameplay[] = {
     0x4CF871D0, 0x0F39B3D4, 0x972F8D1E, 0xE8342FF2, 0x580C4473, 0xF1301666, 0xAC4BD4F1, 0xD9D0E1C0,
@@ -44,7 +44,8 @@ public:
     // Etat courant des 4 boutons utiles, toutes manettes XInput confondues ; -1 si aucune manette.
     int readXInput() {
         if (!xinput()) return -1;
-        unsigned bits = 0; bool any = false;
+        unsigned bits = 0;
+        bool any = false;
         for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i) {
             XINPUT_STATE s{};
             if (get_(i, &s) != ERROR_SUCCESS) continue;
@@ -60,7 +61,8 @@ public:
     // Repli : les actions du jeu (toute manette que le jeu lit).
     static unsigned readGame(const vise::game::NativeInvoker& inv) {
         auto any = [&](const std::uint32_t (&l)[3]) {
-            for (std::uint32_t h : l) if (inv.call<bool>(padid::Pressed, std::int32_t(0), h)) return true;
+            for (std::uint32_t h : l)
+                if (inv.call<bool>(padid::Pressed, std::int32_t(0), h)) return true;
             return false;
         };
         return (any(kReadUp) ? PUp : 0u) | (any(kReadDown) ? PDown : 0u) | (any(kReadAccept) ? PAccept : 0u) |
@@ -75,12 +77,16 @@ public:
             for (std::uint32_t h : *l) inv.invoke_void(padid::Disable, std::int32_t(0), h, false);
     }
     // Front montant : boutons appuyes depuis la lecture precedente.
-    unsigned edges(unsigned now) { const unsigned e = now & ~prev_; prev_ = now; return e; }
-    void sync(unsigned now) { prev_ = now; }   // a l'ouverture : un bouton deja tenu ne compte pas
+    unsigned edges(unsigned now) {
+        const unsigned e = now & ~prev_;
+        prev_ = now;
+        return e;
+    }
+    void sync(unsigned now) { prev_ = now; }  // a l'ouverture : un bouton deja tenu ne compte pas
 private:
     using Get = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
     Get get_ = nullptr;
     bool tried_ = false;
     unsigned prev_ = 0;
 };
-}
+}  // namespace sc

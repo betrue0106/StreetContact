@@ -13,10 +13,15 @@ public:
         next_ = now + delay_;
         delay_ = delay_ * 2 > max_ ? max_ : delay_ * 2;
     }
-    void ok() { failures_ = 0; next_ = 0; delay_ = first_; }
+    void ok() {
+        failures_ = 0;
+        next_ = 0;
+        delay_ = first_;
+    }
     unsigned failures() const { return failures_; }
+
 private:
     Ms first_, max_, delay_, next_ = 0;
     unsigned failures_ = 0;
 };
-}
+}  // namespace sc

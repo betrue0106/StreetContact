@@ -11,4 +11,4 @@ inline std::wstring utf16(const std::string& u8) {
     MultiByteToWideChar(CP_UTF8, 0, u8.data(), int(u8.size()), w.data(), n);
     return w;
 }
-}
+}  // namespace sc
